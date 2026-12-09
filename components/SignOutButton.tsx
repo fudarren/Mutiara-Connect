@@ -8,8 +8,8 @@ export function SignOutButton({ className }: { className: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
 
-  function handleSignOut() {
-    const result = signOut();
+  async function handleSignOut() {
+    const result = await signOut();
     if (!result.ok) {
       setError(result.error);
       return;
