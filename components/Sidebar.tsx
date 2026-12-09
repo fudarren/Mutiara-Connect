@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { PortalIcon } from "./PortalIcons";
 import { useUserSession } from "@/lib/session";
 import { SignOutButton } from "./SignOutButton";
@@ -14,6 +14,14 @@ const idle = "text-[#354144] hover:bg-[#087b84] hover:text-white";
 const active = "nav-active bg-[#087b84] text-white";
 
 type NavItem = { href: string; icon: string; label: string; active: boolean; badge?: string; onClick?: () => void; showLabel?: boolean };
+
+const malaysiaClock = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kuala_Lumpur",
+  hour: "2-digit",
+  minute: "2-digit",
+  second: "2-digit",
+  hourCycle: "h23",
+});
 
 function NavLink({ href, icon, label, active: isActive, badge, onClick, showLabel = false }: NavItem) {
   return (
@@ -75,12 +83,28 @@ export function SidebarView({ pathname }: { pathname: string }) {
       className="fixed bottom-0 left-0 top-[54px] z-20 hidden w-[215px] flex-col overflow-y-auto border-r border-[#e6edf1] bg-white px-2.5 py-7 sm:flex"
     >
       <SidebarContents pathname={pathname} />
-      <div className="mt-auto hidden rounded-[3px] bg-[#f0f4f6] p-2.5 text-[#637075] sm:block">
-        <div className="mb-2 flex items-center gap-1 text-[10px] text-[#30434a]"><PortalIcon name="clock" size={14} />System Time</div>
-        <strong className="block text-[11px] font-medium">George Town, Penang</strong>
-        <small className="mt-1 block font-mono text-[10px]">MYT&nbsp; UTC+08:00</small>
-      </div>
+      <SystemTimeCard />
     </aside>
+  );
+}
+
+function SystemTimeCard() {
+  const [now, setNow] = useState<Date | null>(null);
+
+  useEffect(() => {
+    const update = () => setNow(new Date());
+    update();
+    const timer = window.setInterval(update, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  return (
+    <div className="mt-auto hidden rounded-[3px] bg-[#f0f4f6] p-2.5 text-[#637075] sm:block">
+      <div className="mb-2 flex items-center gap-1 text-[10px] text-[#30434a]"><PortalIcon name="clock" size={14} />System Time</div>
+      <strong className="block text-[11px] font-medium">George Town, Penang</strong>
+      <time className="mt-1 block font-mono text-[10px]" dateTime={now?.toISOString()}>{now ? malaysiaClock.format(now) : "--:--:--"} MYT</time>
+      <small className="block font-mono text-[10px]">UTC+08:00</small>
+    </div>
   );
 }
 

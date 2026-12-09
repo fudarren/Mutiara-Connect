@@ -33,7 +33,7 @@ function ShellForPath({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const hydrated = useHydrated();
-  const { user } = useUserSession();
+  const { user, loading } = useUserSession();
   const dashboardRoutes = ["/admin", "/admin/complaints", "/admin/updates", "/admin/announcements"];
   const loginRoute = pathname === "/login" || pathname === "/admin/login";
   const adminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
@@ -46,7 +46,7 @@ function ShellForPath({ children }: { children: React.ReactNode }) {
   }, [hydrated, loginRoute, adminRoute, user, router]);
 
   if (loginRoute) return <>{children}</>;
-  if (!hydrated || (adminRoute && user?.role !== "admin")) {
+  if (!hydrated || loading || (adminRoute && user?.role !== "admin")) {
     return <main className="flex min-h-screen items-center justify-center text-sm text-[#5d6974]" role="status">Opening your workspace...</main>;
   }
   if (!user && signInRequired) {

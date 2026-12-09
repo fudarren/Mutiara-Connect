@@ -1,87 +1,115 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
 import type { StaffSession } from "@/types";
+import { createClient } from "@/lib/supabase/client";
 
 type PublicUser = { username: string; name: string; role: "public" };
 type AdminUser = { username: string; name: string; role: "admin"; staff: StaffSession };
 export type SessionUser = PublicUser | AdminUser;
-type Account = { user: SessionUser; password: string };
-type SessionSnapshot = { user: SessionUser | null; error: string | null };
+type SessionSnapshot = { user: SessionUser | null; error: string | null; loading: boolean };
 type SessionResult = { ok: true } | { ok: false; error: string };
 
 export const SIGN_IN_REQUIRED_PATHS = ["/feedback", "/notification-preferences"];
 
-const accounts: Account[] = [
-  { user: { username: "public", name: "Ahmad Rahman", role: "public" }, password: "public2026" },
-  {
-    user: {
-      username: "admin",
-      name: "Priya Nair",
-      role: "admin",
-      staff: {
-        staffId: "STF-1001",
-        name: "Priya Nair",
-        staffRole: "Administrator",
-        department: "Mutiara Connect",
-        assignedZone: "All zones",
-      },
-    },
-    password: "admin2026",
-  },
-];
-
-const KEY = "mutiara-user-session-v1";
-const EVENT = "mutiara-user-session-change";
-const serverSnapshot: SessionSnapshot = { user: null, error: null };
-let cachedRaw: string | null | undefined;
+const serverSnapshot: SessionSnapshot = { user: null, error: null, loading: true };
 let snapshot = serverSnapshot;
+const supabase = createClient();
 
-function read(): SessionSnapshot {
-  let raw: string | null;
-  try {
-    raw = window.sessionStorage.getItem(KEY);
-  } catch (error) {
-    if (!snapshot.error) {
-      console.error("Unable to read the sign-in session.", error);
-      snapshot = { user: null, error: "Unable to access your session. Enable browser storage and try again." };
-    }
-    return snapshot;
-  }
-  if (raw === cachedRaw) return snapshot;
-  cachedRaw = raw;
-  const user = accounts.find((account) => account.user.username === raw)?.user ?? null;
-  if (raw !== null && !user) {
-    console.error("The stored sign-in session is invalid.");
-    snapshot = { user: null, error: "Your session is invalid. Please sign in again." };
-  } else {
-    snapshot = { user, error: null };
-  }
-  return snapshot;
+function textMetadata(value: unknown, fallback: string) {
+  return typeof value === "string" && value.trim() ? value.trim() : fallback;
+}
+
+type UserProfile = {
+  name: string;
+  userCategory: "public" | "staff";
+};
+
+type StaffProfile = {
+  staffId: string;
+  staffRole: string;
+  department: string | null;
+  assignedZoneId: string | null;
+};
+
+async function mapSupabaseUser(user: User | null): Promise<SessionUser | null> {
+  if (!user) return null;
+  const email = user.email ?? "user";
+  const metadata = user.user_metadata ?? {};
+  const metadataName = textMetadata(metadata.full_name ?? metadata.name, email);
+  const username = textMetadata(metadata.username, email);
+
+  const { data: profile } = await supabase
+    .from("User")
+    .select("name, userCategory")
+    .eq("userId", user.id)
+    .maybeSingle() as { data: UserProfile | null };
+  const name = profile?.name ?? metadataName;
+  if (profile?.userCategory !== "staff") return { username, name, role: "public" };
+
+  const { data: staff } = await supabase
+    .from("AuthorizedStaff")
+    .select("staffId, staffRole, department, assignedZoneId")
+    .eq("userId", user.id)
+    .maybeSingle() as { data: StaffProfile | null };
+  const staffRole = staff?.staffRole === "Authority officer" || staff?.staffRole === "Project officer"
+    ? staff.staffRole
+    : "Administrator";
+
+  return {
+    username,
+    name,
+    role: "admin",
+    staff: {
+      staffId: staff?.staffId ?? user.id,
+      name,
+      staffRole,
+      department: staff?.department ?? "Mutiara Connect",
+      assignedZone: staff?.assignedZoneId ?? "All zones",
+    },
+  };
+}
+
+function setSnapshot(next: SessionSnapshot) {
+  snapshot = next;
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("mutiara-user-session-change"));
+}
+
+function isMissingSessionError(error: Error | null) {
+  return error?.name === "AuthSessionMissingError" || error?.message === "Auth session missing!";
+}
+
+async function updateUserSnapshot(user: User | null) {
+  setSnapshot({ user: snapshot.user, error: null, loading: true });
+  setSnapshot({ user: await mapSupabaseUser(user), error: null, loading: false });
 }
 
 function subscribe(onChange: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.storageArea === window.sessionStorage && (event.key === KEY || event.key === null)) onChange();
-  };
-  // Keep the first client render identical to the server snapshot. The
-  // browser-only session is loaded once the subscription is established,
-  // after hydration has completed.
-  const previousSnapshot = snapshot;
-  const nextSnapshot = read();
-  window.addEventListener(EVENT, onChange);
-  window.addEventListener("storage", onStorage);
-  if (nextSnapshot !== previousSnapshot) onChange();
+  let active = true;
+  const { data } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
+    if (!active) return;
+    void updateUserSnapshot(session?.user ?? null).then(() => {
+      if (active) onChange();
+    });
+  });
+
+  void supabase.auth.getUser().then(async (result: { data: { user: User | null }; error: Error | null }) => {
+    const { data: authData, error } = result;
+    if (!active) return;
+    if (!error || isMissingSessionError(error)) await updateUserSnapshot(authData.user);
+    else setSnapshot({ user: null, error: "Unable to verify your session. Please sign in again.", loading: false });
+    onChange();
+  });
+
   return () => {
-    window.removeEventListener(EVENT, onChange);
-    window.removeEventListener("storage", onStorage);
+    active = false;
+    data.subscription.unsubscribe();
   };
 }
 
-const getSnapshot = () => snapshot;
-
 export function useUserSession() {
-  return useSyncExternalStore(subscribe, getSnapshot, () => serverSnapshot);
+  return useSyncExternalStore(subscribe, () => snapshot, () => serverSnapshot);
 }
 
 export function useHydrated() {
@@ -92,33 +120,20 @@ export function useHydrated() {
   );
 }
 
-export function signIn(username: string, password: string): SessionResult {
-  const account = accounts.find(
-    (candidate) => candidate.user.username === username.trim().toLowerCase() && candidate.password === password,
-  );
-  if (!account) return { ok: false, error: "Invalid username or password. Please try again." };
-  try {
-    window.sessionStorage.setItem(KEY, account.user.username);
-  } catch (error) {
-    console.error("Unable to save the sign-in session.", error);
-    return { ok: false, error: "Unable to sign in. Enable browser storage and try again." };
-  }
-  cachedRaw = account.user.username;
-  snapshot = { user: account.user, error: null };
-  window.dispatchEvent(new Event(EVENT));
+export async function signIn(email: string, password: string): Promise<SessionResult> {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password,
+  });
+  if (error || !data.user) return { ok: false, error: error?.message ?? "Unable to sign in." };
+  await updateUserSnapshot(data.user);
   return { ok: true };
 }
 
-export function signOut(): SessionResult {
-  try {
-    window.sessionStorage.removeItem(KEY);
-  } catch (error) {
-    console.error("Unable to clear the sign-in session.", error);
-    return { ok: false, error: "Unable to sign out. Enable browser storage and try again." };
-  }
-  cachedRaw = null;
-  snapshot = serverSnapshot;
-  window.dispatchEvent(new Event(EVENT));
+export async function signOut(): Promise<SessionResult> {
+  const { error } = await supabase.auth.signOut();
+  if (error) return { ok: false, error: error.message };
+  setSnapshot({ user: null, error: null, loading: false });
   return { ok: true };
 }
 

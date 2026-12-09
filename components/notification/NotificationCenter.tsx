@@ -35,7 +35,7 @@ function getConstructionDetailsHref(notification: Notification) {
 }
 
 export function NotificationCenter() {
-  const { notifications, unreadIds, markRead, markAllRead } = useNotifications();
+  const { notifications, unreadIds, isLoading, markRead, markAllRead } = useNotifications();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState<NotificationTypeFilter>("All");
@@ -91,10 +91,11 @@ export function NotificationCenter() {
     notifications.find(
       (notification) => notification.type === "URGENT ALERT",
     ) ?? notifications[0];
+  const hasNoNotifications = !isLoading && notifications.length === 0;
 
   return (
-    <div className="min-h-full bg-[#f5f8fa] px-3 py-6 text-[#181c1e] sm:px-5 sm:py-7">
-      <div className="mx-auto w-full max-w-[1130px]">
+    <div className="flex min-h-0 flex-1 flex-col bg-[#f5f8fa] px-3 py-6 text-[#181c1e] sm:px-5 sm:py-7">
+      <div className="mx-auto flex min-h-0 w-full max-w-[1130px] flex-1 flex-col">
         <div className="mb-6 flex flex-col items-start justify-between gap-4 sm:flex-row sm:items-end">
           <div>
             <div className="text-[10px] font-extrabold uppercase tracking-[0.06em] text-[#087b84]">
@@ -300,7 +301,11 @@ export function NotificationCenter() {
         </section>
 
         <div className="grid gap-2.5">
-          {shownNotifications.length === 0 && <p role="status" className="py-6 text-center text-sm text-[#5d686c]">No notifications match your filters.</p>}
+          {shownNotifications.length === 0 && !isLoading && (
+            <p role="status" className="py-6 text-center text-sm text-[#5d686c]">
+              {hasNoNotifications ? "No notifications available." : "No notifications match your filters."}
+            </p>
+          )}
           {shownNotifications.map((notification) => {
             const isUnread = unreadIds.has(notification.id);
             const toneClass =
@@ -392,7 +397,8 @@ export function NotificationCenter() {
           })}
         </div>
 
-        <div className="mt-[18px] flex min-h-[60px] items-center gap-2.5 rounded-md border border-[#e7ecef] bg-white px-3.5 py-2.5 text-[#5d696d]">
+        <div className="mt-auto pt-4">
+          <div className="flex min-h-[60px] items-center gap-2.5 rounded-md border border-[#e7ecef] bg-white px-3.5 py-2.5 text-[#5d696d]">
           <PortalIcon name="problem" size={16} />
           <p className="flex-1 text-xs leading-[15px]">
             Open a notification to view its construction details, dates and working hours.
@@ -411,6 +417,7 @@ export function NotificationCenter() {
           <button className="grid size-7 place-items-center rounded bg-[#f3f6f7] text-lg text-[#a2abad]">
             &rsaquo;
           </button>
+          </div>
         </div>
       </div>
     </div>
