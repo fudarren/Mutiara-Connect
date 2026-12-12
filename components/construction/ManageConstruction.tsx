@@ -5,7 +5,7 @@ import { useState } from "react";
 import { ClosureBadge, DraftBadge, ProgressBadge, WorkTypeBadge } from "@/components/construction/Badges";
 import { UpdateForm } from "@/components/construction/UpdateForm";
 import { closureStatus, formatDate, formatMYT } from "@/lib/construction";
-import { nextUpdateId, removeUpdate, saveUpdate, useConstructionUpdates } from "@/lib/constructionStore";
+import { removeUpdate, saveUpdate, useConstructionUpdates, type MappedUpdate } from "@/lib/constructionStore";
 import { useHydrated, useStaffSession } from "@/lib/staffSession";
 import { SignOutButton } from "@/components/SignOutButton";
 import type { ConstructionUpdate } from "@/types";
@@ -17,10 +17,12 @@ const btn = "rounded px-2.5 py-1.5 text-[10px] font-semibold";
 export function ManageConstruction() {
   const hydrated = useHydrated();
   const session = useStaffSession();
-  const updates = useConstructionUpdates();
+  const { updates, zones, loading, error, reload } = useConstructionUpdates(Boolean(session));
   const [editing, setEditing] = useState<Editing>(null);
   const [confirmId, setConfirmId] = useState<string | null>(null);
   const [message, setMessage] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [saving, setSaving] = useState(false);
 
   if (!hydrated) {
     return <div className="mx-auto w-full max-w-[1130px] px-3 py-10 text-sm text-[#5d686c] sm:px-5">Checking sign-in...</div>;
@@ -44,22 +46,41 @@ export function ManageConstruction() {
 
   const editingUpdate = editing && editing !== "new" ? updates.find((u) => u.updateId === editing) : undefined;
 
-  function handleSave(update: ConstructionUpdate) {
-    const isNew = !updates.some((u) => u.updateId === update.updateId);
-    saveUpdate(update);
-    setEditing(null);
-    setMessage(`${isNew ? "Created" : "Saved"} ${update.updateId.toUpperCase()}: ${update.title}`);
+  async function handleSave(update: ConstructionUpdate, zoneId: string) {
+    if (!session || saving) return;
+    setSaving(true);
+    setActionError("");
+    const saved = await saveUpdate(update, zoneId, session.staffId, editingUpdate?.recordId);
+    if (!saved) setActionError("Unable to save the entry. Please try again.");
+    else {
+      await reload();
+      setEditing(null);
+      setMessage(`Saved: ${update.title}`);
+    }
+    setSaving(false);
   }
 
-  function togglePublish(u: ConstructionUpdate) {
-    saveUpdate({ ...u, isPublished: !u.isPublished });
-    setMessage(`${u.updateId.toUpperCase()} is now ${u.isPublished ? "unpublished (hidden from the public)" : "published"}.`);
+  async function togglePublish(u: MappedUpdate) {
+    if (!session || saving) return;
+    setSaving(true);
+    setActionError("");
+    if (await saveUpdate({ ...u, isPublished: !u.isPublished }, u.zoneId, session.staffId, u.recordId)) {
+      await reload();
+      setMessage(`${u.title} is now ${u.isPublished ? "unpublished" : "published"}.`);
+    } else setActionError("Unable to change publication status.");
+    setSaving(false);
   }
 
-  function confirmRemove(u: ConstructionUpdate) {
-    removeUpdate(u.updateId);
-    setConfirmId(null);
-    setMessage(`Removed ${u.updateId.toUpperCase()}: ${u.title}`);
+  async function confirmRemove(u: MappedUpdate) {
+    if (saving) return;
+    setSaving(true);
+    setActionError("");
+    if (await removeUpdate(u.recordId)) {
+      await reload();
+      setConfirmId(null);
+      setMessage(`Removed: ${u.title}`);
+    } else setActionError("Unable to remove the entry.");
+    setSaving(false);
   }
 
   return (
@@ -76,6 +97,7 @@ export function ManageConstruction() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            disabled={saving || loading || Boolean(error)}
             onClick={() => { setEditing("new"); setMessage(""); }}
             className="rounded bg-[#087b84] px-4 py-2.5 text-[12px] font-semibold text-white hover:bg-[#066a72]"
           >
@@ -91,13 +113,16 @@ export function ManageConstruction() {
           <button type="button" onClick={() => setMessage("")} className="text-[11px] underline">Dismiss</button>
         </div>
       )}
+      {(actionError || error) && <p role="alert" className="mb-4 text-sm text-[#a81920]">{actionError || error}</p>}
+      {loading && <p role="status">Loading construction entries...</p>}
 
       {editing !== null && (
         <div className="mb-5">
           <UpdateForm
             key={editing}
             initial={editingUpdate}
-            newId={nextUpdateId(updates)}
+            zones={zones}
+            saving={saving}
             onSave={handleSave}
             onCancel={() => setEditing(null)}
           />
@@ -136,14 +161,14 @@ export function ManageConstruction() {
                   {confirmId === u.updateId ? (
                     <div role="alertdialog" aria-label={`Confirm removal of ${u.title}`} className="flex flex-wrap items-center justify-end gap-2">
                       <span className="text-[11px] font-semibold text-[#a81920]">Remove this entry?</span>
-                      <button type="button" onClick={() => confirmRemove(u)} className={`${btn} bg-[#c9222b] text-white`}>Confirm</button>
+                      <button type="button" disabled={saving} onClick={() => confirmRemove(u)} className={`${btn} bg-[#c9222b] text-white`}>Confirm</button>
                       <button type="button" onClick={() => setConfirmId(null)} className={`${btn} bg-[#e8edf1] text-[#25363d]`}>Cancel</button>
                     </div>
                   ) : (
                     <div className="flex min-w-[250px] flex-wrap justify-end gap-1.5">
                       <Link href={`/projects/${u.updateId}`} className={`${btn} bg-[#e8edf1] text-[#25363d] hover:bg-[#d9e2e7]`}>View</Link>
-                      <button type="button" onClick={() => { setEditing(u.updateId); setMessage(""); }} className={`${btn} bg-[#e8edf1] text-[#25363d] hover:bg-[#d9e2e7]`}>Edit</button>
-                      <button type="button" onClick={() => togglePublish(u)} className={`${btn} bg-[#e8edf1] text-[#25363d] hover:bg-[#d9e2e7]`}>
+                      <button type="button" disabled={saving} onClick={() => { setEditing(u.updateId); setMessage(""); }} className={`${btn} bg-[#e8edf1] text-[#25363d] hover:bg-[#d9e2e7]`}>Edit</button>
+                      <button type="button" disabled={saving} onClick={() => togglePublish(u)} className={`${btn} bg-[#e8edf1] text-[#25363d] hover:bg-[#d9e2e7]`}>
                         {u.isPublished ? "Unpublish" : "Publish"}
                       </button>
                       <button type="button" onClick={() => { setConfirmId(u.updateId); setMessage(""); }} className={`${btn} bg-[#ffd9d8] text-[#a81920] hover:bg-[#ffc7c5]`}>Remove</button>
@@ -152,7 +177,7 @@ export function ManageConstruction() {
                 </td>
               </tr>
             ))}
-            {updates.length === 0 && (
+            {!loading && !error && updates.length === 0 && (
               <tr><td colSpan={7} className="px-3 py-8 text-center text-[#5d686c]">No entries. Use &ldquo;Add entry&rdquo; to create one.</td></tr>
             )}
           </tbody>

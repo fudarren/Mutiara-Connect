@@ -2,29 +2,37 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { constructionTiming, formatMalaysiaDateTime } from "@/lib/admin/dates";
-import { useDemoData } from "@/lib/admin/store";
+import { formatMalaysiaDateTime, malaysiaCalendarDate } from "@/lib/admin/dates";
+import { useConstructionUpdates } from "@/lib/constructionStore";
+import { useStaffSession } from "@/lib/staffSession";
 import { readComplaintOverview } from "@/lib/supabase/complaints";
 import { AdminIcon } from "./AdminIcon";
-import { Badge, EmptyState, Feedback, PageLoading } from "./AdminUI";
+import { Badge, EmptyState, Feedback } from "./AdminUI";
 
 export function DashboardPage() {
-  const snapshot = useDemoData();
+  const staff = useStaffSession();
+  const construction = useConstructionUpdates(Boolean(staff));
   const [overview, setOverview] = useState<Awaited<ReturnType<typeof readComplaintOverview>> | undefined>(undefined);
+  const [now, setNow] = useState<number | null>(null);
   useEffect(() => {
     let active = true;
-    void readComplaintOverview().then((result) => { if (active) setOverview(result); });
+    void readComplaintOverview().then((result) => {
+      if (active) {
+        setNow(Date.now());
+        setOverview(result);
+      }
+    });
     return () => { active = false; };
   }, []);
-  if (!snapshot) return <PageLoading title="Overview" />;
 
-  const updates = snapshot.data.updates.filter((update) => !update.removedAt);
-  const activeUpdates = updates.filter((update) => constructionTiming(update, snapshot.now) === "Active");
+  const today = now === null ? "" : malaysiaCalendarDate(new Date(now));
+  const updates = construction.updates;
+  const activeUpdates = updates.filter((update) => update.isPublished && update.status !== "Completed" && update.startDate <= today && today <= update.endDate);
   const recentComplaints = overview?.recent ?? [];
-  const recentUpdates = [...updates].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 4);
+  const recentUpdates = updates.slice(0, 4);
 
   const stats = [
-    { label: "Active works", value: activeUpdates.length, href: "/admin/updates" },
+    { label: "Active works", value: construction.error || construction.loading || !today ? undefined : activeUpdates.length, href: "/admin/updates" },
     { label: "Pending complaints", value: overview?.pending, href: "/admin/complaints" },
     { label: "Resolved complaints", value: overview?.resolved, href: "/admin/complaints" },
     { label: "Total complaints", value: overview?.total, href: "/admin/complaints" },
@@ -34,7 +42,7 @@ export function DashboardPage() {
     <>
       <div className="admin-page-heading">
         <h1>Overview</h1>
-        <div className="admin-heading-date"><AdminIcon name="calendar" size={17} /> {formatMalaysiaDateTime(new Date(snapshot.now).toISOString())}</div>
+        {now !== null && <div className="admin-heading-date"><AdminIcon name="calendar" size={17} /> {formatMalaysiaDateTime(new Date(now).toISOString())}</div>}
       </div>
 
       <section className="admin-stat-cards" aria-label="Summary">
@@ -84,7 +92,11 @@ export function DashboardPage() {
             <h2>Construction updates</h2>
             <Link className="admin-text-link" href="/admin/updates">View all</Link>
           </div>
-          {recentUpdates.length === 0 ? (
+          {construction.loading ? (
+            <p role="status">Loading construction updates...</p>
+          ) : construction.error ? (
+            <Feedback error>{construction.error}</Feedback>
+          ) : recentUpdates.length === 0 ? (
             <EmptyState title="No construction updates">New updates will appear here.</EmptyState>
           ) : (
             <ul className="admin-recent-list">
@@ -92,9 +104,9 @@ export function DashboardPage() {
                 <li className="admin-recent-row" key={update.updateId}>
                   <div className="admin-recent-copy">
                     <strong>{update.title}</strong>
-                    <p>{update.affectedArea}</p>
+                    <p>{update.affectedRoads.join(", ")}</p>
                   </div>
-                  <Badge>{constructionTiming(update, snapshot.now)}</Badge>
+                  <Badge>{update.isPublished ? update.status : "Draft"}</Badge>
                 </li>
               ))}
             </ul>

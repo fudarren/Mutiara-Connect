@@ -7,7 +7,7 @@ import { CONSTRUCTION_REVIEW_LABEL, closureStatus, formatMYT } from "@/lib/const
 import { useConstructionUpdates } from "@/lib/constructionStore";
 
 export function HomeSummary() {
-  const all = useConstructionUpdates();
+  const { updates: all, loading, error } = useConstructionUpdates();
   const published = useMemo(() => all.filter((u) => u.isPublished), [all]);
 
   const stats = useMemo(
@@ -24,6 +24,8 @@ export function HomeSummary() {
     () => [...published].sort((a, b) => b.lastUpdated.localeCompare(a.lastUpdated)).slice(0, 4),
     [published],
   );
+
+  if (loading || error) return <p className="py-4 text-sm" role={error ? "alert" : "status"}>{error || "Loading construction summary..."}</p>;
 
   return (
     <>

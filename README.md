@@ -165,15 +165,29 @@ continue browsing as a guest.
 Supabase Auth uses cookies. Admin routes verify the account server-side.
 Complaint access is also enforced in Postgres. Residents can submit and view
 their own reports. Active staff can read the queue and assign or update reports.
-Construction and announcements still use browser-local storage.
+Both staff construction editors and the public map use the same mapped
+Supabase records. Drafts are visible to staff only. Removing an update archives
+it and hides it from the public without deleting the database record or its
+notification links. Existing records without map geometry remain in Supabase
+but are not displayed by the map or the mapped-entry editors.
+
+Announcements appear in the web notification feed for guests and signed-in
+users until expiry. Signed-in users can mark them as read. Publishing does not
+send a Telegram message or contact individual residents.
 
 Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
 `.env.local`. On a new disposable database only, apply
-[the base schema](scripts/mutiara_connect_schema.sql) before
-[the complaint migration](supabase/migrations/20261212010000_connect_complaint_workflow.sql).
-On an existing project, review and apply only the incremental migration after
-confirming the base schema is present. Use
-[the permission checks](tests/complaintPermissions.sql) on a disposable database.
+[the base schema](scripts/mutiara_connect_schema.sql), then apply the files in
+[supabase/migrations](supabase/migrations) in filename order. For an existing
+project, confirm the baseline and run only the unapplied migrations. Use
+[the complaint checks](tests/complaintPermissions.sql) and
+[the publication checks](tests/publicationPermissions.sql) on a disposable database.
+
+To preserve the public links for the five sourced notices, generate the
+one-time import with `node scripts\import-construction-notices.mjs <staff-email>`
+on Node.js 24 and run the reviewed output in Supabase SQL Editor. Use an active
+administrator's email. The import skips existing slugs and does not import the
+older browser-only fixtures.
 
 For a walkthrough:
 
@@ -186,8 +200,7 @@ For a walkthrough:
 4. Open **Announcements**, publish an Urgent announcement, and find it in
    the list. Refresh to check persistence.
 
-Publishing and assignment do not send notifications. The admin construction
-and announcement stores are still separate from the public map and notifications.
+Complaint assignment and construction edits do not send notifications.
 
 ## Current status
 
