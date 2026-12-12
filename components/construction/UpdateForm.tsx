@@ -5,14 +5,17 @@ import type { Position } from "geojson";
 import { AreaPickerLoader } from "@/components/construction/AreaPickerLoader";
 import type { PickerMode } from "@/components/construction/AreaPicker";
 import type { MapBounds } from "@/components/construction/ConstructionMap";
-import { CONSTRUCTION_AS_OF, stations, workTypes } from "@/lib/construction";
+import { stations, workTypes } from "@/lib/construction";
+import { malaysiaCalendarDate } from "@/lib/admin/dates";
 import type { ConstructionUpdate, ImpactLevel, NewsStatus, WorkType } from "@/types";
+import type { ConstructionZone, MappedUpdate } from "@/lib/constructionStore";
 
 type Props = {
   /** Existing update when editing; undefined when creating a new one. */
-  initial?: ConstructionUpdate;
-  newId: string;
-  onSave: (update: ConstructionUpdate) => void;
+  initial?: MappedUpdate;
+  zones: ConstructionZone[];
+  saving: boolean;
+  onSave: (update: ConstructionUpdate, zoneId: string) => void;
   onCancel: () => void;
 };
 
@@ -41,20 +44,21 @@ function nowMYT() {
   return `${new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 19)}+08:00`;
 }
 
-export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
+export function UpdateForm({ initial, zones, saving, onSave, onCancel }: Props) {
   const [title, setTitle] = useState(initial?.title ?? "");
   const [description, setDescription] = useState(initial?.description ?? "");
   const [workType, setWorkType] = useState<WorkType>(initial?.workType ?? "Road Closure");
   const [status, setStatus] = useState<NewsStatus>(initial?.status ?? "Planning");
   const [impactLevel, setImpactLevel] = useState<ImpactLevel>(initial?.impactLevel ?? "Moderate");
   const [roads, setRoads] = useState(initial?.affectedRoads.join(", ") ?? "");
-  const [startDate, setStartDate] = useState(initial?.startDate ?? CONSTRUCTION_AS_OF);
-  const [endDate, setEndDate] = useState(initial?.endDate ?? CONSTRUCTION_AS_OF);
+  const [startDate, setStartDate] = useState(() => initial?.startDate ?? malaysiaCalendarDate());
+  const [endDate, setEndDate] = useState(() => initial?.endDate ?? malaysiaCalendarDate());
   const [workingHours, setWorkingHours] = useState(initial?.workingHours ?? "");
   const [businessAccessInfo, setBusinessAccessInfo] = useState(initial?.businessAccessInfo ?? "");
   const [pedestrianAccessInfo, setPedestrianAccessInfo] = useState(initial?.pedestrianAccessInfo ?? "");
   const [isUrgent, setIsUrgent] = useState(initial?.isUrgent ?? false);
   const [isPublished, setIsPublished] = useState(initial?.isPublished ?? true);
+  const [zoneId, setZoneId] = useState(initial?.zoneId ?? "");
 
   const [mode, setMode] = useState<PickerMode>("area");
   const [area, setArea] = useState<Position[]>(ringToPoints(initial));
@@ -101,9 +105,11 @@ export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
 
   function submit(event: React.FormEvent) {
     event.preventDefault();
+    if (saving) return;
     const next: Record<string, string> = {};
     const roadList = roads.split(",").map((r) => r.trim()).filter(Boolean);
     if (!title.trim()) next.title = "Enter a title.";
+    if (!zones.some((zone) => zone.zoneId === zoneId)) next.zone = "Choose a zone.";
     if (!description.trim()) next.description = "Enter a short description.";
     if (roadList.length === 0) next.roads = "Enter at least one affected road (separate with commas).";
     if (!startDate) next.startDate = "Choose a start date.";
@@ -116,7 +122,7 @@ export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
     if (Object.keys(next).length > 0) return;
 
     onSave({
-      updateId: initial?.updateId ?? newId,
+      updateId: initial?.updateId ?? "",
       title: title.trim(),
       description: description.trim(),
       workType,
@@ -138,7 +144,7 @@ export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
       geometryAccuracy: initial?.geometryAccuracy,
       impactBasis: initial && initial.impactLevel === impactLevel ? initial.impactBasis : undefined,
       trafficRestriction: initial?.workType === workType ? initial.trafficRestriction : undefined,
-    });
+    }, zoneId);
   }
 
   const errorList = Object.values(errors).filter(Boolean);
@@ -166,6 +172,14 @@ export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
           Title *
           <input className={input} value={title} onChange={(e) => edit("title", setTitle)(e.target.value)} autoFocus />
           {errors.title && <span className={errorText}>{errors.title}</span>}
+        </label>
+        <label className={fieldLabel}>
+          Zone *
+          <select className={input} value={zoneId} onChange={(event) => edit("zone", setZoneId)(event.target.value)}>
+            <option value="">Select a zone</option>
+            {zones.map((zone) => <option key={zone.zoneId} value={zone.zoneId}>{zone.name}</option>)}
+          </select>
+          {errors.zone && <span className={errorText}>{errors.zone}</span>}
         </label>
         <label className={`${fieldLabel} md:col-span-2`}>
           Description *
@@ -274,7 +288,7 @@ export function UpdateForm({ initial, newId, onSave, onCancel }: Props) {
       </fieldset>
 
       <div className="mt-5 flex flex-wrap gap-2">
-        <button type="submit" className="rounded bg-[#087b84] px-4 py-2.5 text-[12px] font-semibold text-white hover:bg-[#066a72]">
+        <button type="submit" disabled={saving} className="rounded bg-[#087b84] px-4 py-2.5 text-[12px] font-semibold text-white hover:bg-[#066a72] disabled:opacity-60">
           {initial ? "Save changes" : "Create entry"}
         </button>
         <button type="button" onClick={onCancel} className="rounded bg-[#e8edf1] px-4 py-2.5 text-[12px] font-semibold text-[#25363d] hover:bg-[#d9e2e7]">

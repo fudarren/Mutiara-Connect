@@ -1,98 +1,98 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
-import { seedUpdates } from "@/lib/construction";
-import { legacySeedUpdates } from "@/lib/legacyConstructionUpdates";
-import { ensureImpactSpecified, migrateConstructionUpdates, restoreMissingDefaults } from "@/lib/constructionMigration";
+import { useCallback, useEffect, useState } from "react";
+import { createClient } from "@/lib/supabase/client";
 import type { ConstructionUpdate } from "@/types";
 
-/*
- * Construction updates are kept in this browser's localStorage. Public and
- * staff pages read the same local records; there is no server synchronization.
- */
+type MapDetails = Pick<ConstructionUpdate, "affectedArea" | "detourRoutes" | "pedestrianRoutes" | "source" | "geometryAccuracy" | "impactBasis" | "trafficRestriction">;
+export type MappedUpdate = ConstructionUpdate & { recordId: string; zoneId: string };
+export type ConstructionZone = { zoneId: string; name: string };
 
-// v3: one-time restore of default records (e.g. CU-001) that older v2 browser data was missing.
-const KEY = "mutiara-construction-updates-v3";
-const V2_KEY = "mutiara-construction-updates-v2";
-const LEGACY_KEY = "mutiara-construction-updates-v1";
-const EVENT = "mutiara-construction-change";
+type ConstructionRow = Pick<ConstructionUpdate, "title" | "description" | "workType" | "status" | "impactLevel" | "startDate" | "endDate" | "isUrgent" | "isPublished" | "lastUpdated"> & {
+  updateId: string;
+  zoneId: string;
+  publicSlug: string | null;
+  affectedAreas: string;
+  workingHours: string | null;
+  pedestrianAccessInfo: string | null;
+  businessAccessInfo: string | null;
+  mapDetails: MapDetails;
+};
 
-let cachedRaw: string | null | undefined;
-let cachedList: ConstructionUpdate[] = seedUpdates;
-let memoryOnly = false;
+const fields = "updateId,zoneId,publicSlug,title,description,workType,status,impactLevel,startDate,endDate,isUrgent,isPublished,lastUpdated,affectedAreas,workingHours,pedestrianAccessInfo,businessAccessInfo,mapDetails";
 
-function read(): ConstructionUpdate[] {
-  if (memoryOnly) return cachedList;
-  try {
-    const raw = window.localStorage.getItem(KEY);
-    const v2Raw = raw === null ? window.localStorage.getItem(V2_KEY) : null;
-    const legacyRaw = raw === null && v2Raw === null ? window.localStorage.getItem(LEGACY_KEY) : null;
-    const cacheKey = raw !== null ? `current:${raw}` : v2Raw !== null ? `v2:${v2Raw}` : `legacy:${legacyRaw}`;
-    if (cacheKey === cachedRaw) return cachedList;
-    const parsed: unknown = JSON.parse(raw ?? v2Raw ?? legacyRaw ?? "null");
-    if (parsed !== null && !Array.isArray(parsed)) throw new Error("Invalid construction records");
-    const list = parsed as ConstructionUpdate[] | null;
-    cachedList = ensureImpactSpecified(
-      raw !== null
-        ? (list ?? seedUpdates)
-        : v2Raw !== null && list
-          ? restoreMissingDefaults(list, seedUpdates)
-          : list ? migrateConstructionUpdates(list, legacySeedUpdates, seedUpdates) : seedUpdates,
-      seedUpdates,
-    );
-    cachedRaw = cacheKey;
-  } catch {
-    cachedRaw = undefined;
-    cachedList = seedUpdates;
-  }
-  return cachedList;
-}
-
-function write(list: ConstructionUpdate[]) {
-  cachedList = list;
-  try {
-    const raw = JSON.stringify(list);
-    window.localStorage.setItem(KEY, raw);
-    cachedRaw = `current:${raw}`;
-    memoryOnly = false;
-  } catch {
-    memoryOnly = true;
-  }
-  window.dispatchEvent(new Event(EVENT));
-}
-
-function subscribe(onChange: () => void) {
-  window.addEventListener(EVENT, onChange);
-  window.addEventListener("storage", onChange);
-  return () => {
-    window.removeEventListener(EVENT, onChange);
-    window.removeEventListener("storage", onChange);
+function mapUpdate(row: ConstructionRow): MappedUpdate {
+  const { updateId, publicSlug, mapDetails, affectedAreas, workingHours, pedestrianAccessInfo, businessAccessInfo, ...details } = row;
+  return {
+    ...details, ...mapDetails,
+    recordId: updateId,
+    updateId: publicSlug ?? updateId,
+    affectedRoads: affectedAreas.split(",").map((road) => road.trim()).filter(Boolean),
+    workingHours: workingHours ?? "",
+    pedestrianAccessInfo: pedestrianAccessInfo ?? "",
+    businessAccessInfo: businessAccessInfo ?? "",
   };
 }
 
-/** All updates, including unpublished drafts (staff pages filter as needed). */
-export function useConstructionUpdates(): ConstructionUpdate[] {
-  return useSyncExternalStore(subscribe, read, () => seedUpdates);
+async function readUpdates(staff: boolean) {
+  const client = createClient();
+  let rows = client.from("ConstructionUpdate").select(fields).is("archivedAt", null).not("mapDetails", "is", null);
+  if (!staff) rows = rows.eq("isPublished", true);
+  return Promise.all([
+    rows.order("lastUpdated", { ascending: false }).returns<ConstructionRow[]>(),
+    staff ? client.from("Zone").select("zoneId,name").order("name").returns<ConstructionZone[]>() : null,
+  ]);
 }
 
-export function nextUpdateId(list: ConstructionUpdate[]): string {
-  const max = list.reduce((m, u) => Math.max(m, Number(/^cu-(\d+)$/.exec(u.updateId)?.[1]) || 0), 0);
-  return `cu-${String(max + 1).padStart(3, "0")}`;
+export function useConstructionUpdates(staff = false) {
+  const [updates, setUpdates] = useState<MappedUpdate[]>([]);
+  const [zones, setZones] = useState<ConstructionZone[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const storeResult = useCallback(([result, zoneResult]: Awaited<ReturnType<typeof readUpdates>>) => {
+    if (result.error || zoneResult?.error || !result.data) {
+      console.error("Unable to load construction updates.", result.error ?? zoneResult?.error);
+      setError("Unable to load construction updates. Refresh to try again.");
+    } else {
+      setUpdates(result.data.map(mapUpdate));
+      setZones(zoneResult?.data ?? []);
+      setError("");
+    }
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void readUpdates(staff).then((result) => { if (active) storeResult(result); });
+    return () => { active = false; };
+  }, [staff, storeResult]);
+
+  return { updates, zones, loading, error, reload: () => readUpdates(staff).then(storeResult) };
 }
 
-/** Create or replace an update (Create / Edit Construction Update). */
-export function saveUpdate(update: ConstructionUpdate) {
-  const list = read();
-  const exists = list.some((u) => u.updateId === update.updateId);
-  write(exists ? list.map((u) => (u.updateId === update.updateId ? update : u)) : [update, ...list]);
+export async function saveUpdate(update: ConstructionUpdate, zoneId: string, staffId: string, recordId?: string) {
+  const { affectedArea, detourRoutes, pedestrianRoutes, source, impactBasis, trafficRestriction, geometryAccuracy } = update;
+  const values = {
+    zoneId, title: update.title, description: update.description, workType: update.workType,
+    affectedAreas: update.affectedRoads.join(", "), status: update.status, impactLevel: update.impactLevel,
+    startDate: update.startDate, endDate: update.endDate, isUrgent: update.isUrgent, isPublished: update.isPublished,
+    workingHours: update.workingHours, pedestrianAccessInfo: update.pedestrianAccessInfo,
+    businessAccessInfo: update.businessAccessInfo,
+    mapDetails: { affectedArea, detourRoutes, pedestrianRoutes, source, impactBasis, trafficRestriction, geometryAccuracy },
+  };
+  const table = createClient().from("ConstructionUpdate");
+  const query = recordId
+    ? table.update(values, { count: "exact" }).eq("updateId", recordId)
+    : table.insert({ ...values, managedByStaffId: staffId }, { count: "exact" });
+  const { count, error } = await query;
+  if (error || count !== 1) console.error("Unable to save construction update.", error ?? `Affected rows: ${count}`);
+  return !error && count === 1;
 }
 
-/** Remove Construction Update. */
-export function removeUpdate(updateId: string) {
-  write(read().filter((u) => u.updateId !== updateId));
-}
-
-export function resetUpdates() {
-  // Write the new defaults so an old v1 backup cannot reappear after reset.
-  write(seedUpdates);
+export async function removeUpdate(recordId: string) {
+  const { count, error } = await createClient().from("ConstructionUpdate")
+    .update({ archivedAt: new Date().toISOString(), isPublished: false }, { count: "exact" }).eq("updateId", recordId);
+  if (error || count !== 1) console.error("Unable to archive construction update.", error ?? `Affected rows: ${count}`);
+  return !error && count === 1;
 }

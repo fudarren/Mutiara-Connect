@@ -91,9 +91,11 @@ function Panel({ title, badge, children }: { title: string; badge?: React.ReactN
 }
 
 export function ConstructionDetail({ updateId }: { updateId: string }) {
-  const all = useConstructionUpdates();
   const staff = useStaffSession();
-  const update = all.find((u) => u.updateId === updateId && (u.isPublished || staff));
+  const { updates, loading, error } = useConstructionUpdates(Boolean(staff));
+  const update = updates.find((u) => (u.updateId === updateId || u.recordId === updateId) && (u.isPublished || staff));
+
+  if (loading || error) return <p className="mx-auto max-w-[900px] px-5 py-10" role={error ? "alert" : "status"}>{error || "Loading construction update..."}</p>;
 
   if (!update) {
     return (
