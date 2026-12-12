@@ -79,19 +79,10 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 
 ## Community feedback module
 
-The `/feedback` page is a frontend-only complaint and feedback prototype. It
-supports:
-
-- Complaint or feedback report types and categories.
-- Mock Penang locations with GeoJSON point coordinates and a Leaflet preview.
-- Required-field validation with inline messages and SweetAlert2 error dialogs.
-- Optional image evidence represented by its selected filename.
-- Mock reference numbers, status tracking, filters, and in-memory report history.
-- SweetAlert2 success confirmation after a report is submitted.
-
-Feedback reports are stored in React memory for the current page session and
-reset after a refresh. No production API, database, or file upload service is
-connected yet.
+A signed-in resident can submit a complaint or feedback at `/feedback`.
+Supabase stores the report and issues a reference number. Residents can track
+their own reports and see updated statuses after refresh. The selected location
+is previewed on the map. Evidence uploads are not yet supported.
 
 ## Telegram mock bot
 
@@ -163,65 +154,42 @@ are not mounted. After signing in from that prompt, the user returns to the
 requested page. Return destinations are limited to these two internal routes.
 Signed-out visits to `/admin` routes are still redirected to `/login`.
 
-Use either of the two default accounts:
-
-| Role | Username | Password | Landing page |
-| --- | --- | --- | --- |
-| Public user | `public` | `public2026` | `/` |
-| Administrator | `admin` | `admin2026` | `/admin` |
-
-The administrator can also open the community portal. Only this role sees
-the Staff navigation on desktop and mobile and can open `/admin` routes,
+Sign in using an existing Supabase Auth account. Residents land on `/`.
+Active staff with an Administrator, Authority officer, or Project officer role
+land on `/admin`. Only these staff see the Staff navigation and can open admin routes,
 including the legacy construction management page. A public user who enters
 an admin URL is sent to `/`. Sign-out is available in the public header,
 mobile menu, and admin sidebar, returning to `/login`. The visitor can then
 continue browsing as a guest.
 
-The session persists across refreshes in the current tab using sessionStorage.
-Only the username is stored. Identity and role are resolved from the hardcoded
-accounts, not from stored role fields. Old staff-only sessions are not used.
-Storage failures are shown explicitly on sign-in and sign-out.
+Supabase Auth uses cookies. Admin routes verify the account server-side.
+Complaint access is also enforced in Postgres. Residents can submit and view
+their own reports. Active staff can read the queue and assign or update reports.
+Construction and announcements still use browser-local storage.
 
-This is frontend-only role switching, not secure authentication. Credentials
-and mock data are in the client bundle and browser storage can be modified.
-Production requires server-side authentication and authorization. Route
-content waits for the browser session. The root layout opts out of instant
-navigation and `instantInsights.validationLevel` is `manual-warning` so
-child pages are not implicitly validated while hidden by this guard.
-Future server-authenticated pages can explicitly opt back in. Records are
-not verified Penang LRT information.
-
-The four admin pages use hardcoded mock data kept in browser localStorage.
-Changes persist across refreshes in that browser. To return to the original
-data, clear the site's localStorage. The UI does not mention mock data or show
-storage warnings. Construction dates are generated relative to the current
-date, and all displayed and entered dates use Malaysia time (MYT).
+Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
+`.env.local`. On a new disposable database only, apply
+[the base schema](scripts/mutiara_connect_schema.sql) before
+[the complaint migration](supabase/migrations/20261212010000_connect_complaint_workflow.sql).
+On an existing project, review and apply only the incremental migration after
+confirming the base schema is present. Use
+[the permission checks](tests/complaintPermissions.sql) on a disposable database.
 
 For a walkthrough:
 
-1. On **Overview**, inspect the live counts and recent records.
-2. Open **Complaints**, search or filter, and view a pending complaint. Change
-   its status to In Progress and confirm an assignment to a predefined staff
-   member. Return to Overview to see the count change.
+1. As a resident, submit a report at `/feedback` and keep its reference number.
+2. As staff, open **Complaints**, search for that reference, assign the report and
+   change its status. Check the overview count, then sign back in as the resident
+   and confirm the status by tracking that reference.
 3. Open **Construction updates** and create an update. Edit it, cancel a
    removal, and then confirm removal.
 4. Open **Announcements**, publish an Urgent announcement, and find it in
    the list. Refresh to check persistence.
 
-Publishing and assignment never send notifications or contact anyone. This
-standalone admin workspace keeps its records separate from the existing
-construction map and public notification data.
-The existing construction module uses the same administrator session and
-does not require a second sign-in.
+Publishing and assignment do not send notifications. The admin construction
+and announcement stores are still separate from the public map and notifications.
 
 ## Current status
-
-The project currently uses local data and browser-local construction update
-storage plus temporary in-memory mock state for the frontend-only feedback
-prototype. Submitted feedback resets when the page is refreshed. Feedback
-reports include mock GeoJSON Point coordinates for selected areas, and future
-work can connect this area to a database, CMS, authentication, and verified
-public data sources.
 
 The feedback page includes a separate frontend-only Telegram linking mock that
 generates a six-digit code for the future website integration. It does not

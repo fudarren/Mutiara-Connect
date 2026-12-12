@@ -1,28 +1,33 @@
 ﻿"use client";
 
 import Link from "next/link";
+import { useEffect, useState } from "react";
 import { constructionTiming, formatMalaysiaDateTime } from "@/lib/admin/dates";
 import { useDemoData } from "@/lib/admin/store";
+import { readComplaintOverview } from "@/lib/supabase/complaints";
 import { AdminIcon } from "./AdminIcon";
-import { Badge, EmptyState, PageLoading } from "./AdminUI";
+import { Badge, EmptyState, Feedback, PageLoading } from "./AdminUI";
 
 export function DashboardPage() {
   const snapshot = useDemoData();
+  const [overview, setOverview] = useState<Awaited<ReturnType<typeof readComplaintOverview>> | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void readComplaintOverview().then((result) => { if (active) setOverview(result); });
+    return () => { active = false; };
+  }, []);
   if (!snapshot) return <PageLoading title="Overview" />;
 
-  const { complaints } = snapshot.data;
   const updates = snapshot.data.updates.filter((update) => !update.removedAt);
   const activeUpdates = updates.filter((update) => constructionTiming(update, snapshot.now) === "Active");
-  const pending = complaints.filter((complaint) => complaint.status === "Pending");
-  const resolved = complaints.filter((complaint) => complaint.status === "Resolved");
-  const recentComplaints = [...complaints].sort((a, b) => Date.parse(b.submittedAt) - Date.parse(a.submittedAt)).slice(0, 4);
+  const recentComplaints = overview?.recent ?? [];
   const recentUpdates = [...updates].sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt)).slice(0, 4);
 
   const stats = [
     { label: "Active works", value: activeUpdates.length, href: "/admin/updates" },
-    { label: "Pending complaints", value: pending.length, href: "/admin/complaints" },
-    { label: "Resolved complaints", value: resolved.length, href: "/admin/complaints" },
-    { label: "Total complaints", value: complaints.length, href: "/admin/complaints" },
+    { label: "Pending complaints", value: overview?.pending, href: "/admin/complaints" },
+    { label: "Resolved complaints", value: overview?.resolved, href: "/admin/complaints" },
+    { label: "Total complaints", value: overview?.total, href: "/admin/complaints" },
   ];
 
   return (
@@ -35,7 +40,7 @@ export function DashboardPage() {
       <section className="admin-stat-cards" aria-label="Summary">
         {stats.map((stat) => (
           <Link className="admin-stat-card" href={stat.href} key={stat.label}>
-            <strong>{stat.value}</strong>
+            <strong>{stat.value ?? "-"}</strong>
             <span>{stat.label}</span>
           </Link>
         ))}
@@ -53,7 +58,11 @@ export function DashboardPage() {
             <h2>Latest complaints</h2>
             <Link className="admin-text-link" href="/admin/complaints">View all</Link>
           </div>
-          {recentComplaints.length === 0 ? (
+          {overview === undefined ? (
+            <p role="status">Loading complaints...</p>
+          ) : overview === null ? (
+            <Feedback error>Unable to load complaints. Refresh to try again.</Feedback>
+          ) : recentComplaints.length === 0 ? (
             <EmptyState title="No complaints yet">New complaints will appear here.</EmptyState>
           ) : (
             <ul className="admin-recent-list">
@@ -61,7 +70,7 @@ export function DashboardPage() {
                 <li className="admin-recent-row" key={complaint.complaintId}>
                   <div className="admin-recent-copy">
                     <strong>{complaint.category}</strong>
-                    <p>{complaint.location}</p>
+                    <p>{complaint.locationAddress ?? "Location not provided"}</p>
                   </div>
                   <Badge>{complaint.status}</Badge>
                 </li>

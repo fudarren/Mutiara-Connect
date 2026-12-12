@@ -6,17 +6,17 @@ import Swal from "sweetalert2";
 import { PortalIcon } from "@/components/PortalIcons";
 import { TelegramConnectCard } from "@/components/feedback/TelegramConnectCard";
 import {
-  createReport,
   feedbackCategories,
   feedbackStatusOrder,
   formatFeedbackDate,
-  mockFeedbackReports,
   reportLocations,
   statusTone,
 } from "@/lib/feedback";
 import type { FeedbackCategory, FeedbackKind, FeedbackReport } from "@/types/feedback";
 import type { FeedbackStatus } from "@/types/feedback";
 import type { Point } from "geojson";
+import { useUserSession } from "@/lib/session";
+import { findComplaint, listComplaints, submitComplaint, type StoredComplaint } from "@/lib/supabase/complaints";
 import {
   TELEGRAM_LINK_PREFERENCE_EVENT,
   readTelegramLinkEnabled,
@@ -155,7 +155,8 @@ function StatusTimeline({ status }: { status: FeedbackReport["status"] }) {
   );
 }
 
-function ReportCard({ report }: { report: FeedbackReport }) {
+function ReportCard({ report }: { report: StoredComplaint }) {
+  const status = feedbackStatusOrder.find((step) => step === report.status);
   return (
     <article className={`${cardClass} p-4`}>
       <div className="flex flex-col gap-3 min-[420px]:flex-row min-[420px]:items-start min-[420px]:justify-between">
@@ -165,40 +166,56 @@ function ReportCard({ report }: { report: FeedbackReport }) {
             <span>•</span>
             <span>{report.referenceNumber}</span>
           </div>
-          <h3 className="mt-1 text-[14px] font-bold leading-5">{report.title}</h3>
+          <h3 className="mt-1 text-[14px] font-bold leading-5">{report.title ?? report.category}</h3>
         </div>
-        <span className="self-start"><StatusBadge status={report.status} /></span>
+        <span className="self-start">{status ? <StatusBadge status={status} /> : report.status}</span>
       </div>
       <p className="mt-2 text-[11px] leading-[18px] text-[#5d686c]">{report.description}</p>
       <div className="mt-3 grid gap-1 text-[10px] text-[#718083] min-[520px]:flex min-[520px]:flex-wrap min-[520px]:gap-x-4">
-        <span><b className="text-[#394b50]">Location:</b> {report.location}</span>
+        <span><b className="text-[#394b50]">Location:</b> {report.locationAddress ?? "Not provided"}</span>
         <span><b className="text-[#394b50]">Submitted:</b> {formatFeedbackDate(report.submittedAt)}</span>
-        {report.photoName && <span className="truncate"><b className="text-[#394b50]">Evidence:</b> {report.photoName}</span>}
       </div>
-      <div className="mt-4 border-t border-[#edf1f3] pt-3">
-        <StatusTimeline status={report.status} />
-      </div>
+      {status && <div className="mt-4 border-t border-[#edf1f3] pt-3"><StatusTimeline status={status} /></div>}
     </article>
   );
 }
 
 export function FeedbackCenter() {
-  const [reports, setReports] = useState<FeedbackReport[]>(mockFeedbackReports);
+  const { user } = useUserSession();
+  return user ? <AccountFeedback key={user.id} ownerId={user.id} canSubmit={user.role === "public"} /> : null;
+}
+
+function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: boolean }) {
+  const [reports, setReports] = useState<StoredComplaint[]>([]);
+  const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("loading");
+  const [submitting, setSubmitting] = useState(false);
+  const [tracking, setTracking] = useState(false);
   const [kind, setKind] = useState<FeedbackKind>("Complaint");
   const [category, setCategory] = useState<FeedbackCategory>("Construction impact");
   const [location, setLocation] = useState("");
   const [locationCoordinates, setLocationCoordinates] = useState<Point | null>(null);
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [photoName, setPhotoName] = useState("");
   const [reference, setReference] = useState("");
-  const [searchedReport, setSearchedReport] = useState<FeedbackReport | null>(null);
+  const [searchedReport, setSearchedReport] = useState<StoredComplaint | null>(null);
   const [error, setError] = useState("");
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [historyFilter, setHistoryFilter] = useState<FeedbackStatus | "All">("All");
   const [showAllHistory, setShowAllHistory] = useState(false);
   const [telegramLinkEnabled, setTelegramLinkEnabled] = useState(true);
-  const photoInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    let active = true;
+    void listComplaints(ownerId).then(({ data, error }) => {
+      if (!active) return;
+      if (error || !data) setHistoryState("error");
+      else {
+        setReports(data);
+        setHistoryState("ready");
+      }
+    });
+    return () => { active = false; };
+  }, [ownerId]);
 
   useEffect(() => {
     const syncTelegramLinkPreference = () => {
@@ -220,8 +237,9 @@ export function FeedbackCenter() {
   );
   const visibleReports = showAllHistory ? allReports : allReports.slice(0, 2);
 
-  function submitReport(event: React.FormEvent<HTMLFormElement>) {
+  async function submitReport(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canSubmit || submitting) return;
     const nextFieldErrors: Record<string, string> = {};
     if (!location) nextFieldErrors.location = "Please select where the issue happened.";
     if (!title.trim()) nextFieldErrors.title = "Please enter a short title.";
@@ -241,35 +259,37 @@ export function FeedbackCenter() {
     }
     const selectedCoordinates = locationCoordinates;
     if (!selectedCoordinates) return;
-    const report = createReport({
+    setSubmitting(true);
+    const { data: report, error: saveError } = await submitComplaint({
       kind,
       category,
-      location,
+      locationAddress: location,
       locationCoordinates: selectedCoordinates,
       title: title.trim(),
       description: description.trim(),
-      photoName: photoName || undefined,
     });
-    const nextReports = [report, ...reports];
-    setReports(nextReports);
+    setSubmitting(false);
+    if (saveError || !report) {
+      setError("Unable to submit your report. Please try again.");
+      return;
+    }
+    setReports((current) => [report, ...current]);
     setError("");
     setFieldErrors({});
     setTitle("");
     setDescription("");
     setLocation("");
     setLocationCoordinates(null);
-    setPhotoName("");
-    if (photoInputRef.current) photoInputRef.current.value = "";
     void Swal.fire({
       icon: "success",
       title: "Report submitted successfully",
-      html: `Your ${report.kind.toLowerCase()} has been recorded in this prototype.<br><strong>Reference number: ${report.referenceNumber}</strong>`,
+      text: `Reference number: ${report.referenceNumber}`,
       confirmButtonColor: "#087b84",
       confirmButtonText: "Continue",
     });
   }
 
-  function searchReference(event: React.FormEvent<HTMLFormElement>) {
+  async function searchReference(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const trimmedReference = reference.trim();
     if (!trimmedReference) {
@@ -284,8 +304,19 @@ export function FeedbackCenter() {
       });
       return;
     }
-    const match = reports.find((report) => report.referenceNumber.toLowerCase() === trimmedReference.toLowerCase());
+    if (!/^[a-z0-9-]+$/i.test(trimmedReference)) {
+      setSearchedReport(null);
+      setError("Enter a valid reference number.");
+      return;
+    }
+    setTracking(true);
+    const { data: match, error: searchError } = await findComplaint(ownerId, trimmedReference);
+    setTracking(false);
     setSearchedReport(match ?? null);
+    if (searchError) {
+      setError("Unable to track your report. Please try again.");
+      return;
+    }
     if (!match) {
       setError("No report was found for that reference number.");
       void Swal.fire({
@@ -324,7 +355,8 @@ export function FeedbackCenter() {
             <span className="grid size-9 shrink-0 place-items-center rounded bg-[#e8f3f4]"><PortalIcon name="problem" size={20} /></span>
             <div><h2 className="text-[17px] font-bold">Submit complaint / feedback</h2><p className="mt-1 text-[12px] leading-[18px] text-[#68767a]">Tell us what happened and where it happened.</p></div>
           </div>
-          <form onSubmit={submitReport} className="mt-5 grid gap-4" noValidate>
+          {!canSubmit && <p className="mt-4 text-sm">Sign in with a resident account to submit a report.</p>}
+          {canSubmit && <form onSubmit={submitReport} className="mt-5 grid gap-4" noValidate>
             <fieldset className="grid gap-2">
               <legend className="mb-1 text-[11px] font-bold uppercase tracking-[0.04em] text-[#526269]">Report type</legend>
               <div className="grid grid-cols-2 gap-2">
@@ -338,15 +370,13 @@ export function FeedbackCenter() {
             <div className="grid gap-1">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[11px] font-bold uppercase tracking-[0.04em] text-[#526269]">Location preview</span>
-                <span className="text-[10px] text-[#718083]">Frontend mock</span>
               </div>
               <FeedbackLocationMap point={locationCoordinates} />
             </div>
-            <label className={labelClass}><span>Short title <span className="text-[#c9222b]">*</span></span><input className={`${fieldClass} ${fieldErrors.title ? invalidFieldClass : ""}`} value={title} onChange={(event) => { setTitle(event.target.value); setFieldErrors((current) => ({ ...current, title: "" })); }} placeholder="e.g. Blocked pedestrian walkway" aria-invalid={Boolean(fieldErrors.title)} aria-describedby="title-error" required /><span id="title-error" className={`h-[16px] text-[11px] font-semibold normal-case tracking-normal ${fieldErrors.title ? "text-[#c9222b]" : "invisible"}`} role="alert">{fieldErrors.title || "\u00a0"}</span></label>
+            <label className={labelClass}><span>Short title <span className="text-[#c9222b]">*</span></span><input className={`${fieldClass} ${fieldErrors.title ? invalidFieldClass : ""}`} value={title} onChange={(event) => { setTitle(event.target.value); setFieldErrors((current) => ({ ...current, title: "" })); }} placeholder="e.g. Blocked pedestrian walkway" aria-invalid={Boolean(fieldErrors.title)} aria-describedby="title-error" maxLength={160} required /><span id="title-error" className={`h-[16px] text-[11px] font-semibold normal-case tracking-normal ${fieldErrors.title ? "text-[#c9222b]" : "invisible"}`} role="alert">{fieldErrors.title || "\u00a0"}</span></label>
             <label className={labelClass}><span>Description <span className="text-[#c9222b]">*</span></span><textarea className={`box-border h-[120px] w-full min-w-0 shrink-0 resize-y rounded border border-[#d5dfe4] bg-white px-3 py-2 text-[13px] font-normal text-[#181c1e] outline-none transition focus:border-[#087b84] focus:ring-2 focus:ring-[#087b84]/15 ${fieldErrors.description ? invalidFieldClass : ""}`} value={description} onChange={(event) => { setDescription(event.target.value); setFieldErrors((current) => ({ ...current, description: "" })); }} placeholder="Include useful details such as timing, nearby landmarks, or what happened." aria-invalid={Boolean(fieldErrors.description)} aria-describedby="description-error" required /><span id="description-error" className={`h-[16px] text-[11px] font-semibold normal-case tracking-normal ${fieldErrors.description ? "text-[#c9222b]" : "invisible"}`} role="alert">{fieldErrors.description || "\u00a0"}</span></label>
-            <label className={labelClass}>Photo evidence <span className="font-normal normal-case tracking-normal text-[#7a8588]">(optional)</span><input ref={photoInputRef} className="min-h-[40px] rounded border border-dashed border-[#b8c8ce] bg-[#f7fafb] px-3 py-2 text-[12px] font-normal" type="file" accept="image/*" onChange={(event) => setPhotoName(event.target.files?.[0]?.name ?? "")} /><span className="font-normal normal-case tracking-normal text-[#7a8588]">Accepted for this frontend prototype: image filename only.</span></label>
-            <button type="submit" className="min-h-[40px] rounded bg-[#087b84] px-4 text-[13px] font-bold text-white transition hover:bg-[#066a72]">Submit {kind.toLowerCase()}</button>
-          </form>
+            <button type="submit" disabled={submitting || historyState === "loading"} className="min-h-[40px] rounded bg-[#087b84] px-4 text-[13px] font-bold text-white transition hover:bg-[#066a72] disabled:opacity-60">{submitting ? "Submitting..." : `Submit ${kind.toLowerCase()}`}</button>
+          </form>}
         </section>
 
         <aside className="grid content-start gap-5">
@@ -354,8 +384,8 @@ export function FeedbackCenter() {
             <h2 className="text-[16px] font-bold">Track complaint status</h2>
             <p className="mt-1 text-[12px] leading-[18px] text-[#68767a]">Enter the reference number from your confirmation.</p>
             <form onSubmit={searchReference} className="mt-4 grid gap-2 min-[420px]:flex">
-              <input className="h-[38px] min-w-0 flex-1 rounded border border-[#d5dfe4] px-3 text-[12px] uppercase" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="MC-2026-0042" aria-label="Report reference number" />
-              <button className="min-h-[38px] rounded bg-[#e8edf1] px-4 text-[11px] font-bold text-[#25363d] hover:bg-[#d9e2e7]">Track</button>
+              <input className="h-[38px] min-w-0 flex-1 rounded border border-[#d5dfe4] px-3 text-[12px] uppercase" value={reference} onChange={(event) => setReference(event.target.value)} placeholder="Reference number" aria-label="Report reference number" />
+              <button disabled={tracking} className="min-h-[38px] rounded bg-[#e8edf1] px-4 text-[11px] font-bold text-[#25363d] hover:bg-[#d9e2e7] disabled:opacity-60">{tracking ? "Checking..." : "Track"}</button>
             </form>
             {searchedReport && <div className="mt-4 border-t border-[#edf1f3] pt-3"><ReportCard report={searchedReport} /></div>}
           </section>
@@ -378,9 +408,11 @@ export function FeedbackCenter() {
             </button>
           ))}
         </div>
+        {historyState === "loading" && <p role="status">Loading your reports...</p>}
+        {historyState === "error" && <p role="alert">Unable to load your report history. Refresh to try again.</p>}
         {visibleReports.length > 0 ? (
           <div className="grid gap-3 md:grid-cols-2">{visibleReports.map((report) => <ReportCard key={report.referenceNumber} report={report} />)}</div>
-        ) : (
+        ) : historyState === "ready" && (
           <div className={`${cardClass} p-6 text-center text-[12px] text-[#718083]`}>No reports in this status.</div>
         )}
         {allReports.length > 2 && (
