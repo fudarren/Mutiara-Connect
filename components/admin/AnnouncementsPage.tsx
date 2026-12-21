@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { formatMalaysiaDateTime } from "@/lib/admin/dates";
-import { publishAnnouncement, useDemoData } from "@/lib/admin/store";
-import type { AnnouncementDraft, FieldErrors } from "@/lib/admin/types";
+import { listAnnouncements, publishAnnouncement } from "@/lib/supabase/announcements";
+import type { AnnouncementDraft, DemoAnnouncement, FieldErrors } from "@/lib/admin/types";
 import { validateAnnouncementDraft } from "@/lib/admin/validation";
 import { AdminIcon } from "./AdminIcon";
 import { Badge, EmptyState, Feedback, Field, PageLoading, describedBy } from "./AdminUI";
@@ -17,13 +17,23 @@ const emptyDraft: AnnouncementDraft = {
 };
 
 export function AnnouncementsPage() {
-  const snapshot = useDemoData();
+  const [announcements, setAnnouncements] = useState<DemoAnnouncement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [publishing, setPublishing] = useState(false);
   const [draft, setDraft] = useState<AnnouncementDraft>(emptyDraft);
   const [errors, setErrors] = useState<FieldErrors<AnnouncementDraft>>({});
   const [message, setMessage] = useState<{ text: string; error: boolean } | null>(null);
-  if (!snapshot) return <PageLoading title="Announcements" />;
-
-  const announcements = [...snapshot.data.announcements].sort((a, b) => Date.parse(b.publishedAt) - Date.parse(a.publishedAt));
+  useEffect(() => {
+    let active = true;
+    void listAnnouncements().then(({ data, error }) => {
+      if (!active) return;
+      if (error || !data) setLoadError(true);
+      else setAnnouncements(data);
+      setLoading(false);
+    });
+    return () => { active = false; };
+  }, []);
 
   function change(field: keyof AnnouncementDraft, value: string) {
     setDraft((current) => ({ ...current, [field]: value }));
@@ -31,20 +41,29 @@ export function AnnouncementsPage() {
     setMessage(null);
   }
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (publishing) return;
     const validation = validateAnnouncementDraft(draft, Date.now());
     setErrors(validation.errors);
     if (Object.keys(validation.errors).length) return;
 
-    const result = publishAnnouncement(draft);
+    setPublishing(true);
+    const result = await publishAnnouncement(draft);
     if (!result.ok) {
       setMessage({ text: result.error, error: true });
+      setPublishing(false);
       return;
     }
     setDraft(emptyDraft);
-    setMessage({ text: `${result.id} has been published.`, error: false });
+    setMessage({ text: "Announcement published.", error: false });
+    const { data, error } = await listAnnouncements();
+    if (data) setAnnouncements(data);
+    setLoadError(Boolean(error || !data));
+    setPublishing(false);
   }
+
+  if (loading) return <PageLoading title="Announcements" />;
 
   return (
     <>
@@ -79,13 +98,13 @@ export function AnnouncementsPage() {
             <Field id="announcement-expiry" label="Expiry date and time" optional error={errors.expiresAt} hint="Malaysia time (MYT)">
               <input id="announcement-expiry" type="datetime-local" value={draft.expiresAt} onChange={(event) => change("expiresAt", event.target.value)} aria-invalid={Boolean(errors.expiresAt)} aria-describedby={describedBy("announcement-expiry", errors.expiresAt, "Malaysia time (MYT)")} />
             </Field>
-            <button type="submit" className="admin-button admin-button--primary admin-publish-button"><AdminIcon name="announcements" size={16} /><span>Publish announcement</span></button>
+            <button type="submit" disabled={publishing} className="admin-button admin-button--primary admin-publish-button"><AdminIcon name="announcements" size={16} /><span>{publishing ? "Publishing..." : "Publish announcement"}</span></button>
           </form>
         </section>
 
         <section className="admin-content-section">
           <div className="admin-section-heading"><h2>Published <span className="admin-count">{announcements.length}</span></h2></div>
-          {announcements.length === 0 ? (
+          {loadError ? <Feedback error>Unable to load announcements. Refresh to try again.</Feedback> : announcements.length === 0 ? (
             <EmptyState title="No announcements yet">Published announcements will appear here.</EmptyState>
           ) : (
             <div className="admin-announcement-list">
@@ -97,7 +116,7 @@ export function AnnouncementsPage() {
                     <span>{announcement.notificationId}</span>
                     <span><AdminIcon name="pin" size={14} /> {announcement.affectedArea}</span>
                     <span><AdminIcon name="calendar" size={14} /> Published {formatMalaysiaDateTime(announcement.publishedAt)}</span>
-                    {announcement.expiresAt && <span>Expires {formatMalaysiaDateTime(announcement.expiresAt)}{Date.parse(announcement.expiresAt) <= snapshot.now ? " (expired)" : ""}</span>}
+                    {announcement.expiresAt && <span>Expires {formatMalaysiaDateTime(announcement.expiresAt)}</span>}
                   </div>
                 </article>
               ))}

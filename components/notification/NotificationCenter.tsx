@@ -5,7 +5,7 @@ import Link from "next/link";
 import { PortalIcon } from "@/components/PortalIcons";
 
 import { useNotifications } from "@/lib/notificationStore";
-import { CONSTRUCTION_AS_OF } from "@/lib/constructionNotices";
+import { malaysiaCalendarDate } from "@/lib/admin/dates";
 import { matchesNotificationTime, type ConstructionNotification as Notification } from "@/lib/notifications";
 
 const notificationTypes = [
@@ -35,7 +35,7 @@ function getConstructionDetailsHref(notification: Notification) {
 }
 
 export function NotificationCenter() {
-  const { notifications, unreadIds, isLoading, markRead, markAllRead } = useNotifications();
+  const { notifications, unreadIds, isLoading, errorMessage, canMarkRead, markRead, markAllRead } = useNotifications();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState<NotificationTypeFilter>("All");
@@ -67,7 +67,7 @@ export function NotificationCenter() {
         (notification) =>
           [notification.title, notification.text, notification.meta, notification.extra].join(" ").toLowerCase().includes(query.trim().toLowerCase()) &&
           matchesType(notification, typeFilter) &&
-          matchesNotificationTime(notification, timeFilter, CONSTRUCTION_AS_OF),
+          matchesNotificationTime(notification, timeFilter, malaysiaCalendarDate()),
       ),
     [notifications, query, timeFilter, typeFilter],
   );
@@ -114,7 +114,7 @@ export function NotificationCenter() {
               construction.
             </p>
           </div>
-          <button type="button" onClick={markAllRead} disabled={unreadIds.size === 0} className="rounded bg-[#e8edf1] px-3 py-2 text-[11px] font-semibold text-[#25363d]">
+          <button type="button" onClick={markAllRead} disabled={!canMarkRead || unreadIds.size === 0} className="rounded bg-[#e8edf1] px-3 py-2 text-[11px] font-semibold text-[#25363d]">
             &#10003;&nbsp; Mark all as read
           </button>
         </div>
@@ -301,7 +301,8 @@ export function NotificationCenter() {
         </section>
 
         <div className="grid gap-2.5">
-          {shownNotifications.length === 0 && !isLoading && (
+          {errorMessage && <p role="alert" className="px-4 py-3 text-sm text-[#a81920]">{errorMessage}</p>}
+          {shownNotifications.length === 0 && !isLoading && !errorMessage && (
             <p role="status" className="py-6 text-center text-sm text-[#5d686c]">
               {hasNoNotifications ? "No notifications available." : "No notifications match your filters."}
             </p>

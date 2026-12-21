@@ -40,10 +40,10 @@ function ShellForPath({ children }: { children: React.ReactNode }) {
   const signInRequired = SIGN_IN_REQUIRED_PATHS.includes(pathname);
 
   useEffect(() => {
-    if (!hydrated || loginRoute || !adminRoute) return;
+    if (!hydrated || loading || loginRoute || !adminRoute) return;
     if (!user) router.replace("/login");
     else if (user.role !== "admin") router.replace("/");
-  }, [hydrated, loginRoute, adminRoute, user, router]);
+  }, [hydrated, loading, loginRoute, adminRoute, user, router]);
 
   if (loginRoute) return <>{children}</>;
   if (!hydrated || loading || (adminRoute && user?.role !== "admin")) {

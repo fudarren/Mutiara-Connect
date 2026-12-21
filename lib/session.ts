@@ -1,12 +1,13 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
-import type { AuthChangeEvent, Session, User } from "@supabase/supabase-js";
+import type { User } from "@supabase/supabase-js";
 import type { StaffSession } from "@/types";
 import { createClient } from "@/lib/supabase/client";
+import { readAccount } from "@/lib/supabase/account";
 
-type PublicUser = { username: string; name: string; role: "public" };
-type AdminUser = { username: string; name: string; role: "admin"; staff: StaffSession };
+type PublicUser = { id: string; username: string; name: string; role: "public" };
+type AdminUser = { id: string; username: string; name: string; role: "admin"; staff: StaffSession };
 export type SessionUser = PublicUser | AdminUser;
 type SessionSnapshot = { user: SessionUser | null; error: string | null; loading: boolean };
 type SessionResult = { ok: true } | { ok: false; error: string };
@@ -15,64 +16,25 @@ export const SIGN_IN_REQUIRED_PATHS = ["/feedback", "/notification-preferences"]
 
 const serverSnapshot: SessionSnapshot = { user: null, error: null, loading: true };
 let snapshot = serverSnapshot;
+let revision = 0;
+const listeners = new Set<() => void>();
+let stopAuthSubscription: (() => void) | undefined;
 const supabase = createClient();
 
 function textMetadata(value: unknown, fallback: string) {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
 }
 
-type UserProfile = {
-  name: string;
-  userCategory: "public" | "staff";
-};
-
-type StaffProfile = {
-  staffId: string;
-  staffRole: string;
-  department: string | null;
-  assignedZoneId: string | null;
-};
-
 async function mapSupabaseUser(user: User | null): Promise<SessionUser | null> {
   if (!user) return null;
   const email = user.email ?? "user";
-  const metadata = user.user_metadata ?? {};
-  const metadataName = textMetadata(metadata.full_name ?? metadata.name, email);
-  const username = textMetadata(metadata.username, email);
-
-  const { data: profile } = await supabase
-    .from("User")
-    .select("name, userCategory")
-    .eq("userId", user.id)
-    .maybeSingle() as { data: UserProfile | null };
-  const name = profile?.name ?? metadataName;
-  if (profile?.userCategory !== "staff") return { username, name, role: "public" };
-
-  const { data: staff } = await supabase
-    .from("AuthorizedStaff")
-    .select("staffId, staffRole, department, assignedZoneId")
-    .eq("userId", user.id)
-    .maybeSingle() as { data: StaffProfile | null };
-  const staffRole = staff?.staffRole === "Authority officer" || staff?.staffRole === "Project officer"
-    ? staff.staffRole
-    : "Administrator";
-
-  return {
-    username,
-    name,
-    role: "admin",
-    staff: {
-      staffId: staff?.staffId ?? user.id,
-      name,
-      staffRole,
-      department: staff?.department ?? "Mutiara Connect",
-      assignedZone: staff?.assignedZoneId ?? "All zones",
-    },
-  };
+  const account = await readAccount(supabase, user.id);
+  return account ? { ...account, id: user.id, username: textMetadata(user.user_metadata?.username, email) } : null;
 }
 
 function setSnapshot(next: SessionSnapshot) {
   snapshot = next;
+  for (const listener of listeners) listener();
   if (typeof window !== "undefined") window.dispatchEvent(new Event("mutiara-user-session-change"));
 }
 
@@ -81,30 +43,44 @@ function isMissingSessionError(error: Error | null) {
 }
 
 async function updateUserSnapshot(user: User | null) {
-  setSnapshot({ user: snapshot.user, error: null, loading: true });
-  setSnapshot({ user: await mapSupabaseUser(user), error: null, loading: false });
+  const currentRevision = ++revision;
+  const account = await mapSupabaseUser(user);
+  const error = user && !account ? "Unable to verify your account access." : null;
+  if (currentRevision === revision) setSnapshot({ user: account, error, loading: false });
+  return error;
 }
 
 function subscribe(onChange: () => void) {
-  let active = true;
-  const { data } = supabase.auth.onAuthStateChange((_event: AuthChangeEvent, session: Session | null) => {
-    if (!active) return;
-    void updateUserSnapshot(session?.user ?? null).then(() => {
-      if (active) onChange();
+  listeners.add(onChange);
+  if (!stopAuthSubscription) {
+    let task: ReturnType<typeof setTimeout>;
+    const { data } = supabase.auth.onAuthStateChange((event) => {
+      clearTimeout(task);
+      if (event === "SIGNED_OUT") {
+        void updateUserSnapshot(null);
+        return;
+      }
+      task = setTimeout(async () => {
+        const beforeVerification = revision;
+        const { data: authData, error } = await supabase.auth.getUser();
+        if (beforeVerification !== revision) return;
+        if (!error || isMissingSessionError(error)) await updateUserSnapshot(authData.user);
+        else setSnapshot({ user: null, error: "Unable to verify your session. Please sign in again.", loading: false });
+      }, 0);
     });
-  });
-
-  void supabase.auth.getUser().then(async (result: { data: { user: User | null }; error: Error | null }) => {
-    const { data: authData, error } = result;
-    if (!active) return;
-    if (!error || isMissingSessionError(error)) await updateUserSnapshot(authData.user);
-    else setSnapshot({ user: null, error: "Unable to verify your session. Please sign in again.", loading: false });
-    onChange();
-  });
+    stopAuthSubscription = () => {
+      clearTimeout(task);
+      revision++;
+      data.subscription.unsubscribe();
+    };
+  }
 
   return () => {
-    active = false;
-    data.subscription.unsubscribe();
+    listeners.delete(onChange);
+    if (listeners.size === 0) {
+      stopAuthSubscription?.();
+      stopAuthSubscription = undefined;
+    }
   };
 }
 
@@ -126,14 +102,17 @@ export async function signIn(email: string, password: string): Promise<SessionRe
     password,
   });
   if (error || !data.user) return { ok: false, error: error?.message ?? "Unable to sign in." };
-  await updateUserSnapshot(data.user);
-  return { ok: true };
+  const accountError = await updateUserSnapshot(data.user);
+  if (!accountError) return { ok: true };
+  const { error: signOutError } = await supabase.auth.signOut();
+  if (signOutError) console.error("Unable to clear the unverified session.", signOutError);
+  return { ok: false, error: accountError };
 }
 
 export async function signOut(): Promise<SessionResult> {
   const { error } = await supabase.auth.signOut();
   if (error) return { ok: false, error: error.message };
-  setSnapshot({ user: null, error: null, loading: false });
+  await updateUserSnapshot(null);
   return { ok: true };
 }
 

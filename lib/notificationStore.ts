@@ -10,6 +10,7 @@ type SupabaseNotification = {
   message: string;
   type: "Urgent alert" | "Update" | "Resolved" | "Announcement" | string;
   affectedArea: string | null;
+  severity: string | null;
   updateId: string | null;
   complaintId: string | null;
   createdAt: string;
@@ -29,6 +30,8 @@ type NotificationRow = {
   readAt: string | null;
   Notification: SupabaseNotification | SupabaseNotification[] | null;
 };
+
+const notificationFields = "notificationId, title, message, type, severity, affectedArea, updateId, complaintId, createdAt, ConstructionUpdate(affectedAreas, startDate, endDate, workingHours, impactLevel)";
 
 function getNotification(value: NotificationRow["Notification"]): SupabaseNotification | null {
   return Array.isArray(value) ? value[0] ?? null : value;
@@ -52,7 +55,7 @@ function mapNotification(row: NotificationRow): ConstructionNotification | null 
   const source = getNotification(row.Notification);
   if (!source) return null;
   const construction = getConstructionUpdate(source.ConstructionUpdate);
-  const type = source.type === "Urgent alert"
+  const type = source.type === "Urgent alert" || (source.type === "Announcement" && source.severity === "Urgent")
     ? "URGENT ALERT"
     : source.type === "Resolved"
       ? "RESOLVED"
@@ -86,68 +89,63 @@ export function useNotifications() {
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
   const [userId, setUserId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMessage, setErrorMessage] = useState("");
   const supabase = useMemo(() => createClient(), []);
 
   const load = useCallback(async () => {
     const { data: authData } = await supabase.auth.getUser();
     const currentUserId = authData.user?.id ?? null;
     setUserId(currentUserId);
-    if (!currentUserId) {
-      const now = new Date().toISOString();
-      const { data, error } = await supabase
-        .from("Notification")
-        .select("notificationId, title, message, type, affectedArea, updateId, complaintId, createdAt, ConstructionUpdate(affectedAreas, startDate, endDate, workingHours, impactLevel)")
-        .not("publishedAt", "is", null)
-        .lte("publishedAt", now)
-        .or(`expiresAt.is.null,expiresAt.gte.${now}`)
-        .order("createdAt", { ascending: false });
-      if (error) {
-        console.error("Unable to load public notifications.", error);
-        setNotifications([]);
-        setUnreadIds(new Set());
-      } else {
-        const rows = (data ?? []) as SupabaseNotification[];
-        const guestNotifications = rows.map((notification) => mapNotification({
-          notificationId: notification.notificationId,
-          readAt: null,
-          Notification: notification,
-        })).filter((item): item is ConstructionNotification => item !== null);
-        setNotifications(guestNotifications);
-        setUnreadIds(new Set(guestNotifications.map((notification) => notification.id)));
-      }
+    const now = new Date().toISOString();
+    let publicQuery = supabase.from("Notification").select(notificationFields)
+      .is("complaintId", null).lte("publishedAt", now).or(`expiresAt.is.null,expiresAt.gte.${now}`)
+      .order("createdAt", { ascending: false });
+    if (currentUserId) publicQuery = publicQuery.eq("type", "Announcement");
+
+    const [feed, deliveries] = await Promise.all([
+      publicQuery.returns<SupabaseNotification[]>(),
+      currentUserId ? supabase.from("UserNotification")
+        .select(`notificationId, readAt, Notification!inner(${notificationFields})`)
+        .eq("userId", currentUserId).eq("channel", "web")
+        .lte("Notification.publishedAt", now).or(`expiresAt.is.null,expiresAt.gte.${now}`, { referencedTable: "Notification" }).returns<NotificationRow[]>() : null,
+    ]);
+    if (feed.error || deliveries?.error) {
+      console.error("Unable to load notifications.", feed.error ?? deliveries?.error);
+      setNotifications([]);
+      setUnreadIds(new Set());
+      setErrorMessage("Unable to load notifications. Refresh to try again.");
       setIsLoading(false);
       return;
     }
-    const { data, error } = await supabase
-      .from("UserNotification")
-      .select("notificationId, readAt, Notification(notificationId, title, message, type, affectedArea, updateId, complaintId, createdAt, ConstructionUpdate(affectedAreas, startDate, endDate, workingHours, impactLevel))")
-      .eq("userId", currentUserId)
-      .order("createdAt", { foreignTable: "Notification", ascending: false });
-    if (error) {
-      console.error("Unable to load notifications.", error);
-      setIsLoading(false);
-      return;
-    }
-    const rows = (data ?? []) as NotificationRow[];
-    setNotifications(rows.map(mapNotification).filter((item): item is ConstructionNotification => item !== null));
-    setUnreadIds(new Set(rows.filter((row) => row.readAt === null).map((row) => row.notificationId)));
+
+    const rows = new Map<string, NotificationRow>();
+    for (const n of feed.data ?? []) rows.set(n.notificationId, { notificationId: n.notificationId, readAt: null, Notification: n });
+    for (const row of deliveries?.data ?? []) if (getNotification(row.Notification)) rows.set(row.notificationId, row);
+    const visible = [...rows.values()].map(mapNotification).filter((item): item is ConstructionNotification => item !== null);
+    setNotifications(visible.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)));
+    setUnreadIds(new Set([...rows.values()].filter((row) => row.readAt === null).map((row) => row.notificationId)));
+    setErrorMessage("");
     setIsLoading(false);
   }, [supabase]);
 
   useEffect(() => {
-    const initialLoad = window.setTimeout(() => void load(), 0);
-    const { data } = supabase.auth.onAuthStateChange(() => void load());
+    let pending = window.setTimeout(() => void load(), 0);
+    const { data } = supabase.auth.onAuthStateChange(() => {
+      window.clearTimeout(pending);
+      pending = window.setTimeout(() => void load(), 0);
+    });
     return () => {
-      window.clearTimeout(initialLoad);
+      window.clearTimeout(pending);
       data.subscription.unsubscribe();
     };
   }, [load, supabase]);
 
   const markRead = useCallback(async (item: ConstructionNotification) => {
     if (!userId) return;
-    const { error } = await supabase.from("UserNotification").update({ readAt: new Date().toISOString() }).eq("userId", userId).eq("notificationId", item.id);
+    const { error } = await supabase.rpc("mark_web_notifications_read", { p_ids: [item.id] });
     if (error) {
       console.error("Unable to mark notification as read.", error);
+      setErrorMessage("Unable to mark this notification as read.");
       return;
     }
     setUnreadIds((current) => {
@@ -159,13 +157,14 @@ export function useNotifications() {
 
   const markAllRead = useCallback(async () => {
     if (!userId || unreadIds.size === 0) return;
-    const { error } = await supabase.from("UserNotification").update({ readAt: new Date().toISOString() }).eq("userId", userId).is("readAt", null);
+    const { error } = await supabase.rpc("mark_web_notifications_read", { p_ids: [...unreadIds] });
     if (error) {
       console.error("Unable to mark all notifications as read.", error);
+      setErrorMessage("Unable to mark notifications as read.");
       return;
     }
     setUnreadIds(new Set());
-  }, [supabase, unreadIds.size, userId]);
+  }, [supabase, unreadIds, userId]);
 
-  return { notifications, unreadIds, isLoading, markRead, markAllRead, reload: load };
+  return { notifications, unreadIds, isLoading, errorMessage, canMarkRead: Boolean(userId), markRead, markAllRead, reload: load };
 }

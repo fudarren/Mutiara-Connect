@@ -132,7 +132,7 @@ export function ConstructionExplorer({
   initialQuery?: string;
   initialFocus?: string;
 }) {
-  const allUpdates = useConstructionUpdates();
+  const { updates: allUpdates, loading, error } = useConstructionUpdates();
   const published = useMemo(() => allUpdates.filter((u) => u.isPublished), [allUpdates]);
 
   const [keyword, setKeyword] = useState(initialQuery);
@@ -174,6 +174,8 @@ export function ConstructionExplorer({
     setSelectedId(id);
     setFocusNonce((n) => n + 1);
   }
+
+  if (loading || error) return <p className="mx-auto max-w-[1130px] px-5 py-10" role={error ? "alert" : "status"}>{error || "Loading construction updates..."}</p>;
 
   function downloadGeoJSON() {
     const blob = new Blob([JSON.stringify(toFeatureCollection(results), null, 2)], { type: "application/geo+json" });
@@ -376,9 +378,8 @@ export function ConstructionExplorer({
       )}
 
       <p className="mt-6 text-[10px] leading-4 text-[#7a8588]">
-        Construction notices reviewed 15 Nov 2026, alongside any locally saved entries. Statuses reflect that date
-        and the published working hours, not live traffic. Shaded areas and route locations are approximate;
-        Follow posted traffic plans and on-site directions. Updates are not refreshed automatically.
+        Statuses are based on published dates and do not reflect live traffic. Shaded areas and route locations are approximate.
+        Follow posted traffic plans and on-site directions.
       </p>
     </div>
   );

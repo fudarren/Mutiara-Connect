@@ -31,6 +31,10 @@ export function toMalaysiaDateTimeInput(value: string): string {
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
 
+export function malaysiaCalendarDate(now = new Date()): string {
+  return toMalaysiaDateTimeInput(now.toISOString()).slice(0, 10);
+}
+
 export function fromMalaysiaDateTimeInput(value: string): string | null {
   if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) return null;
 

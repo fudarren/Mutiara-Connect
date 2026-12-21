@@ -1,4 +1,5 @@
-import { CONSTRUCTION_AS_OF, publishedTrafficStatus } from "./constructionNotices";
+import { publishedTrafficStatus } from "./constructionNotices";
+import { malaysiaCalendarDate } from "./admin/dates";
 import type { Feature, FeatureCollection, Polygon, Position } from "geojson";
 import { alignmentSegments, officialStations as stations } from "./officialMutiara";
 export { alignmentSegments, officialStations as stations } from "./officialMutiara";
@@ -78,7 +79,7 @@ export const PEDESTRIAN_COLOR = "#2f6fdb";
 export const ALIGNMENT_COLOR = "#087b84";
 
 /** Whether the published restriction period includes this date (not a live status). */
-export function isClosureInEffect(update: ConstructionUpdate, today = CONSTRUCTION_AS_OF): boolean {
+export function isClosureInEffect(update: ConstructionUpdate, today = malaysiaCalendarDate()): boolean {
   const isClosureType = Boolean(update.trafficRestriction) || update.workType === "Road Closure" || update.workType === "Lane Closure";
   return (
     isClosureType &&
@@ -88,7 +89,7 @@ export function isClosureInEffect(update: ConstructionUpdate, today = CONSTRUCTI
   );
 }
 
-export function closureStatus(update: ConstructionUpdate, today = CONSTRUCTION_AS_OF): ClosureStatus {
+export function closureStatus(update: ConstructionUpdate, today = malaysiaCalendarDate()): ClosureStatus {
   if (update.source && update.trafficRestriction) return publishedTrafficStatus(update, today);
   const isClosureType = update.workType === "Road Closure" || update.workType === "Lane Closure";
   if (!isClosureType || update.status === "Completed" || update.endDate < today) return "Open";
@@ -185,6 +186,7 @@ export function formatMYT(iso: string): string {
 
 export function toFeatureCollection(updates: ConstructionUpdate[]): FeatureCollection {
   const features: Feature[] = [];
+  const asOf = malaysiaCalendarDate();
   for (const segment of alignmentSegments) {
     features.push({ type: "Feature", geometry: { type: "LineString", coordinates: segment.coordinates }, properties: { kind: "indicative-alignment", name: segment.name, sourceUrl: segment.sourceUrl, coordinateAccuracy: "approximate" } });
   }
@@ -197,13 +199,13 @@ export function toFeatureCollection(updates: ConstructionUpdate[]): FeatureColle
       title: u.title,
       workType: u.workType,
       status: u.status,
-      closureStatus: closureStatus(u),
+      closureStatus: closureStatus(u, asOf),
       startDate: u.startDate,
       endDate: u.endDate,
       workingHours: u.workingHours,
       geometryAccuracy: u.geometryAccuracy ?? "staff-marked",
       source: u.source ?? null,
-      asOf: CONSTRUCTION_AS_OF,
+      asOf,
     };
     features.push({ type: "Feature", geometry: u.affectedArea, properties: { ...base, kind: "affected-area" } });
     if (u.detourRoutes) features.push({ type: "Feature", geometry: u.detourRoutes, properties: { ...base, kind: "detour-route" } });
