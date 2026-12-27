@@ -15,7 +15,7 @@ function PublicPortalShell({ children }: { children: React.ReactNode }) {
       <Suspense fallback={null}>
         <MobileSidebar />
       </Suspense>
-      <div className="flex min-h-[calc(100vh-123px)] flex-1 sm:mt-[54px]">
+      <div className="flex min-h-[calc(100vh-123px)] flex-1 mt-[54px]">
         <Suspense fallback={<SidebarView pathname="" />}>
           <Sidebar />
         </Suspense>

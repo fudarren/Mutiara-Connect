@@ -1,81 +1,108 @@
 "use client";
 
-import { useState } from "react";
-import { PortalIcon } from "@/components/PortalIcons";
+import { useCallback, useEffect, useState } from "react";
+import { TELEGRAM_BOT_URL, createTelegramLinkCode, disconnectTelegram, readTelegramLink, type TelegramLink } from "@/lib/supabase/telegram";
 
-function createLinkCode() {
-  return String(Math.floor(100000 + Math.random() * 900000));
-}
+const text = "text-[14px] leading-5 text-[#5b6b72]";
+const textButton = "inline-flex min-h-8 items-center text-[14px] font-medium text-[#087b84] underline underline-offset-4 disabled:opacity-60";
+const mainButton = "inline-flex h-11 items-center justify-center rounded-lg bg-[#087b84] px-4 text-[15px] font-semibold text-white transition-colors hover:bg-[#066a72] disabled:opacity-60";
 
-export function TelegramConnectCard() {
+export function TelegramConnectCard({ userId }: { userId: string }) {
+  const [link, setLink] = useState<TelegramLink | null>(null);
   const [code, setCode] = useState("");
-  const [connected, setConnected] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [copyError, setCopyError] = useState("");
+  const [message, setMessage] = useState("");
 
-  function generateCode() {
-    setCode(createLinkCode());
-    setConnected(false);
-    setCopied(false);
-    setCopyError("");
+  const refresh = useCallback(async () => {
+    const current = await readTelegramLink(userId);
+    if (current) setLink(current);
+    else setMessage("Unable to check your Telegram connection. Refresh to try again.");
+    return current;
+  }, [userId]);
+
+  // Check now, and again whenever the resident returns from Telegram.
+  useEffect(() => {
+    const check = () => void refresh();
+    const first = window.setTimeout(check, 0);
+    window.addEventListener("focus", check);
+    return () => {
+      window.clearTimeout(first);
+      window.removeEventListener("focus", check);
+    };
+  }, [refresh]);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setMessage("");
+    await action();
+    setBusy(false);
   }
 
+  const generateCode = () => run(async () => {
+    const next = await createTelegramLinkCode();
+    setCopied(false);
+    if (next) setCode(next);
+    else setMessage("Unable to create a code. Please try again.");
+  });
+
+  const checkConnection = () => run(async () => {
+    const current = await refresh();
+    if (current && !current.isTelegramLinked) setMessage("Not connected yet. Send the code to the bot, then check again.");
+  });
+
+  const disconnect = () => run(async () => {
+    if (!(await disconnectTelegram())) return setMessage("Unable to disconnect Telegram. Please try again.");
+    setCode("");
+    await refresh();
+  });
+
   async function copyCode() {
-    if (!code) return;
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setCopyError("");
     } catch {
-      setCopyError("Copy is unavailable. Please enter the code manually in Telegram.");
+      setMessage("Copy is unavailable. Please type the code in Telegram.");
     }
   }
 
   return (
-    <section className="rounded-md border border-[#d6e5f1] bg-[#f3f8fc] p-4 shadow-[0_1px_2px_#dfe7eb] sm:p-5">
-      <div className="flex items-start gap-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded bg-[#dcecf8] text-[#24749a]" aria-hidden="true"><PortalIcon name="send" size={18} /></span>
-        <div className="min-w-0">
-          <h2 className="text-[16px] font-bold text-[#253d4d]">Report through Telegram</h2>
-          <p className="mt-1 text-[12px] leading-[18px] text-[#5d7180]">
-            Connect your account to submit reports and receive status updates from the Telegram bot.
-          </p>
-        </div>
-      </div>
+    <section className="grid gap-3 rounded-xl border border-[#dde5e8] bg-white p-5 text-[#1b2b33]">
+      <h2 className="text-[16px] font-semibold">Report through Telegram</h2>
 
-      {connected ? (
-        <div className="mt-4 rounded border border-[#b8dfc2] bg-[#effaf1] p-3 text-[12px] leading-[18px] text-[#24733b]" role="status">
-          <b>Telegram connected for this prototype.</b>
-          <p className="mt-1">The real bot verification and notifications will be connected in the backend phase.</p>
-          <button type="button" onClick={() => setConnected(false)} className="mt-2 font-bold text-[#087b84] hover:underline">Disconnect mock account</button>
-        </div>
+      {link?.isTelegramLinked ? (
+        <>
+          <p role="status" className="flex items-center gap-2 text-[15px] leading-5">
+            <span aria-hidden="true" className="block size-2 shrink-0 rounded-full bg-[#24733b]" />
+            <span className="min-w-0 break-words">Connected{link.telegramUserName ? ` as @${link.telegramUserName}` : ""}</span>
+          </p>
+          <p className={text}>Reports you send to the bot also appear on this page.</p>
+          <div className="flex gap-5">
+            <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className={textButton}>Open the bot</a>
+            <button type="button" disabled={busy} onClick={disconnect} className={textButton}>Disconnect</button>
+          </div>
+        </>
       ) : code ? (
-        <div className="mt-4 grid gap-3">
-          <div className="rounded border border-[#cbdde9] bg-white p-3 text-center">
-            <p className="text-[10px] font-bold uppercase tracking-[0.04em] text-[#5d7180]">Your 6-digit linking code</p>
-            <strong className="mt-1 block font-mono text-[25px] tracking-[0.2em] text-[#087b84]">{code}</strong>
+        <>
+          <p className={text}>Copy this code, open the bot and press Start. Then paste the code and send it.</p>
+          <div className="flex items-center justify-between gap-3 rounded-lg bg-[#edf2f3] py-1 pl-4 pr-1">
+            <strong className="font-mono text-[18px] font-semibold">{code}</strong>
+            <button type="button" onClick={copyCode} className="h-10 rounded-md bg-white px-3 text-[14px] font-medium transition-colors hover:text-[#087b84]">{copied ? "Copied" : "Copy"}</button>
           </div>
-          <ol className="grid gap-1 text-[11px] leading-[17px] text-[#5d7180]">
-            <li><b>1.</b> Open the future Mutiara Connect Telegram bot.</li>
-            <li><b>2.</b> Send this code to the bot.</li>
-            <li><b>3.</b> Return here and confirm the mock connection.</li>
-          </ol>
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" onClick={copyCode} className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded bg-white px-2 text-[11px] font-bold text-[#087b84] ring-1 ring-[#cbdde9] hover:bg-[#eaf4fa]"><PortalIcon name="copy" size={14} />{copied ? "Code copied" : "Copy code"}</button>
-            <button type="button" onClick={() => setConnected(true)} className="inline-flex min-h-[36px] items-center justify-center gap-1.5 rounded bg-[#087b84] px-2 text-[11px] font-bold text-white hover:bg-[#066a72]"><PortalIcon name="check" size={14} />Confirm mock link</button>
+          <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className={mainButton}>Open Telegram</a>
+          <p className={text}>The code works once and lasts 10 minutes.</p>
+          <div className="flex flex-wrap gap-x-5 gap-y-1">
+            <button type="button" disabled={busy} onClick={checkConnection} className={textButton}>Check connection</button>
+            <button type="button" disabled={busy} onClick={generateCode} className={textButton}>Get a new code</button>
           </div>
-          {copyError && <p className="text-[11px] font-semibold text-[#a81920]" role="alert">{copyError}</p>}
-          <button type="button" onClick={generateCode} className="inline-flex items-center justify-center gap-1.5 text-[11px] font-semibold text-[#5d7180] hover:text-[#087b84]"><PortalIcon name="refresh" size={13} />Generate a new code</button>
-        </div>
+        </>
       ) : (
-        <button type="button" onClick={generateCode} className="mt-4 inline-flex min-h-[38px] w-full items-center justify-center gap-2 rounded bg-[#087b84] px-3 text-[12px] font-bold text-white hover:bg-[#066a72]">
-          <PortalIcon name="send" size={15} />
-          Generate Telegram linking code
-        </button>
+        <>
+          <p className={text}>Connect your account to send reports and check their status from Telegram.</p>
+          <button type="button" disabled={busy || !link} onClick={generateCode} className={mainButton}>Connect Telegram</button>
+        </>
       )}
-      <p className="mt-3 text-[10px] leading-[15px] text-[#718083]">
-        Frontend mock only. No Telegram message or account connection is performed yet.
-      </p>
+      {message && <p className="text-[14px] leading-5 text-[#b3202a]" role="alert">{message}</p>}
     </section>
   );
 }

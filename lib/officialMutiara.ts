@@ -48,6 +48,9 @@ export const officialStations: MutiaraStation[] = stationRows.map(([stationId, n
   sourceUrl: stationId === "S30" || stationId === "S31" ? MUTIARA_EIA_URL : MUTIARA_ROUTE_URL,
 }));
 
+/** Places a resident can choose when reporting an issue, on the website and in the Telegram bot. */
+export const stationLocations = officialStations.map(({ name, location }) => ({ label: `Near ${name} station`, coordinates: location }));
+
 const at = (id: string): Position => officialStations.find((s) => s.stationId === id)!.location.coordinates;
 
 /** Separate lines preserve the Macallum branch; never connect KOMTAR to the mainland. */
