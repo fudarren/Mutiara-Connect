@@ -3,7 +3,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { formatMalaysiaDateTime } from "@/lib/admin/dates";
 import { feedbackStatusOrder } from "@/lib/feedback";
-import { listComplaintAssignees, listComplaints, updateComplaint, type ComplaintAssignee, type StoredComplaint } from "@/lib/supabase/complaints";
+import { typedTitle } from "@/lib/reporting";
+import { complaintPhotoHref, listComplaintAssignees, listComplaints, updateComplaint, type ComplaintAssignee, type StoredComplaint } from "@/lib/supabase/complaints";
 import { AdminIcon } from "./AdminIcon";
 import { Badge, Dialog, EmptyState, Feedback, Field, PageLoading, describedBy } from "./AdminUI";
 
@@ -23,6 +24,7 @@ function ComplaintDetails({ complaint, staff, onUpdated, onClose }: {
   const [assignmentError, setAssignmentError] = useState("");
   const [message, setMessage] = useState<Message>(null);
   const [saving, setSaving] = useState(false);
+  const photoHref = complaintPhotoHref(complaint);
 
   async function updateStatus(value: string) {
     const status = feedbackStatusOrder.find((option) => option === value);
@@ -51,18 +53,19 @@ function ComplaintDetails({ complaint, staff, onUpdated, onClose }: {
   }
 
   return (
-    <Dialog title={complaint.title ?? complaint.referenceNumber} description={complaint.referenceNumber} onClose={onClose} wide>
+    <Dialog title={typedTitle(complaint) ?? `${complaint.kind} details`} description={complaint.referenceNumber} onClose={onClose} wide>
       <div className="admin-dialog-body">
         {message && <Feedback error={message.error}>{message.text}</Feedback>}
         <div className="admin-detail-grid">
           <div><span>Category</span><strong>{complaint.kind} · {complaint.category}</strong></div>
           <div><span>Location</span><strong>{complaint.locationAddress ?? "Not provided"}</strong></div>
-          <div><span>Submitted</span><strong>{formatMalaysiaDateTime(complaint.submittedAt)}</strong></div>
+          <div><span>Submitted</span><strong>{formatMalaysiaDateTime(complaint.submittedAt)}{complaint.submissionChannel === "telegram" ? " via Telegram" : ""}</strong></div>
           <div><span>Currently assigned</span><strong>{assigneeName(staff, complaint.assignedStaffId)}</strong></div>
         </div>
         <div className="admin-detail-description">
           <span>Description</span>
           <p>{complaint.description}</p>
+          {photoHref && <a href={photoHref} target="_blank" rel="noreferrer" className="admin-table-link">View photo evidence</a>}
         </div>
         <div className="admin-detail-actions">
           <Field id="complaint-status" label="Status">

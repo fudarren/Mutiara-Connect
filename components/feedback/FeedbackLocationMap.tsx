@@ -3,56 +3,55 @@
 import "leaflet/dist/leaflet.css";
 import L from "leaflet";
 import { useEffect, useRef } from "react";
-import type { Point } from "geojson";
+import type { Point, Position } from "geojson";
 import { TILE_ATTRIBUTION, TILE_URL } from "@/components/construction/ConstructionMap";
+import { alignmentSegments, officialStations } from "@/lib/officialMutiara";
 
-const defaultCenter: L.LatLngTuple = [5.3991, 100.3292];
+const routeColor = "#087b84";
+const toLatLng = ([longitude, latitude]: Position): L.LatLngTuple => [latitude, longitude];
 
-export default function FeedbackLocationMap({ point }: { point: Point | null }) {
+/** Shows the LRT line and the reported place. Selecting a place on the map moves the pin. */
+export default function FeedbackLocationMap({ point, onPick }: { point: Point | null; onPick: (position: Position) => void }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const markerRef = useRef<L.CircleMarker | null>(null);
+  const onPickRef = useRef(onPick);
+
+  useEffect(() => {
+    onPickRef.current = onPick;
+  });
 
   useEffect(() => {
     if (!containerRef.current) return;
-    const map = L.map(containerRef.current, { zoomControl: true, scrollWheelZoom: false }).setView(defaultCenter, 11);
+    // Leaflet fails if the map is removed during a zoom animation, for example when the form moves to the review step.
+    const map = L.map(containerRef.current, { scrollWheelZoom: false, zoomSnap: 0.25, zoomAnimation: false });
+    map.fitBounds(L.latLngBounds(officialStations.map(({ location }) => toLatLng(location.coordinates))), { padding: [16, 16] });
     L.tileLayer(TILE_URL, { attribution: TILE_ATTRIBUTION, maxZoom: 19 }).addTo(map);
+    for (const { coordinates, provisional } of alignmentSegments) {
+      L.polyline(coordinates.map(toLatLng), { color: routeColor, weight: 4, opacity: 0.8, dashArray: provisional ? "2 8" : undefined, interactive: false }).addTo(map);
+    }
+    for (const { location } of officialStations) {
+      L.circleMarker(toLatLng(location.coordinates), { radius: 4, color: routeColor, weight: 2, fillColor: "#fff", fillOpacity: 1, interactive: false }).addTo(map);
+    }
+    map.on("click", ({ latlng }: L.LeafletMouseEvent) => {
+      onPickRef.current([Number(latlng.lng.toFixed(5)), Number(latlng.lat.toFixed(5))]);
+    });
     mapRef.current = map;
     return () => {
       map.remove();
       mapRef.current = null;
-      markerRef.current = null;
     };
   }, []);
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    markerRef.current?.remove();
-    if (!point) {
-      map.setView(defaultCenter, 11);
-      return;
-    }
-    const [longitude, latitude] = point.coordinates;
-    const position: L.LatLngTuple = [latitude, longitude];
-    markerRef.current = L.circleMarker(position, {
-      radius: 9,
-      color: "#fff",
-      weight: 3,
-      fillColor: "#087b84",
-      fillOpacity: 1,
-    }).addTo(map);
-    map.setView(position, 15);
+    if (!map || !point) return;
+    const position = toLatLng(point.coordinates);
+    const pin = L.circleMarker(position, { radius: 10, color: "#fff", weight: 3, fillColor: "#c9222b", fillOpacity: 1, interactive: false }).addTo(map);
+    map.setView(position, Math.max(map.getZoom(), 15));
+    return () => {
+      pin.remove();
+    };
   }, [point]);
 
-  return (
-    <div className="overflow-hidden rounded border border-[#d5dfe4] bg-[#f0f4f7]">
-      <div ref={containerRef} className="h-[210px] w-full" role="region" aria-label="Selected report location map" />
-      <p className="border-t border-[#d5dfe4] bg-white px-3 py-2 text-[10px] leading-4 text-[#718083]">
-        {point
-          ? `Mock GeoJSON point: ${point.coordinates[1].toFixed(5)}, ${point.coordinates[0].toFixed(5)}`
-          : "Select an area to preview its mock map location."}
-      </p>
-    </div>
-  );
+  return <div ref={containerRef} className="relative z-0 h-[320px] w-full" role="region" aria-label="Map of the LRT line. Select a place to put the pin there, or choose a station from the list below." />;
 }

@@ -1,4 +1,5 @@
 import { createClient } from "./client";
+import type { ConstructionSite } from "@/lib/reporting";
 import type { FeedbackKind, FeedbackStatus } from "@/types/feedback";
 
 export type StoredComplaint = {
@@ -12,9 +13,18 @@ export type StoredComplaint = {
   submittedAt: string;
   status: string;
   assignedStaffId: string | null;
+  submissionChannel: string;
+  photoEvidenceUrl: string | null;
 };
 
-const fields = "complaintId, referenceNumber, title, kind, category, description, locationAddress, submittedAt, status, assignedStaffId";
+const fields = "complaintId, referenceNumber, title, kind, category, description, locationAddress, submittedAt, status, assignedStaffId, submissionChannel, photoEvidenceUrl";
+
+const photoBucket = "complaint-photos";
+
+/** Web address of the photo sent with a complaint, if there is one. */
+export function complaintPhotoHref(complaint: StoredComplaint) {
+  return /^(telegram|storage):/.test(complaint.photoEvidenceUrl ?? "") ? `/api/complaints/${complaint.complaintId}/photo` : null;
+}
 
 export async function listComplaints(ownerId?: string) {
   let query = createClient().from("Complaint").select(fields);
@@ -53,11 +63,29 @@ export async function submitComplaint(input: {
   category: string;
   description: string;
   locationAddress: string;
-  locationCoordinates: { type: "Point"; coordinates: number[] };
+  locationCoordinates: { type: "Point"; coordinates: number[] } | null;
+  photoEvidenceUrl: string | null;
 }) {
   const { data, error } = await createClient().from("Complaint").insert(input).select(fields).single<StoredComplaint>();
   if (error) console.error("Unable to submit complaint.", error);
   return { data, error };
+}
+
+/** Uploads a photo to the resident's private folder. Returns the value to save with the complaint, or null. */
+export async function uploadComplaintPhoto(userId: string, photo: Blob) {
+  const path = `${userId}/${crypto.randomUUID()}.jpg`;
+  const { error } = await createClient().storage.from(photoBucket).upload(path, photo, { contentType: "image/jpeg" });
+  if (error) console.error("Unable to upload a complaint photo.", error);
+  return error ? null : `storage:${path}`;
+}
+
+/** Published construction sites that are not finished. Reports still work if these cannot be read. */
+export async function listOpenConstructionSites() {
+  const { data, error } = await createClient().from("ConstructionUpdate").select("title, area:mapDetails->affectedArea")
+    .eq("isPublished", true).is("archivedAt", null).not("mapDetails", "is", null).neq("status", "Completed")
+    .returns<ConstructionSite[]>();
+  if (error) console.error("Unable to load construction sites.", error);
+  return data ?? [];
 }
 
 export type ComplaintAssignee = { staffId: string; name: string; staffRole: string };

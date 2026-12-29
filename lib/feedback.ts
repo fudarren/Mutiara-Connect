@@ -9,16 +9,6 @@ export const feedbackCategories: FeedbackCategory[] = [
   "General feedback",
 ];
 
-export const reportLocations: { label: string; coordinates: Point }[] = [
-  { label: "George Town / Komtar", coordinates: { type: "Point", coordinates: [100.3292, 5.4148] } },
-  { label: "Jelutong", coordinates: { type: "Point", coordinates: [100.3118, 5.3895] } },
-  { label: "Gelugor", coordinates: { type: "Point", coordinates: [100.3177, 5.3652] } },
-  { label: "Bayan Lepas", coordinates: { type: "Point", coordinates: [100.3055, 5.364] } },
-  { label: "Penang International Airport", coordinates: { type: "Point", coordinates: [100.2655, 5.2971] } },
-  { label: "Penang Sentral", coordinates: { type: "Point", coordinates: [100.388, 5.3991] } },
-  { label: "Other location (map picker coming later)", coordinates: { type: "Point", coordinates: [100.3327, 5.4164] } },
-];
-
 export const feedbackStatusOrder: FeedbackStatus[] = ["Submitted", "Under review", "In progress", "Resolved"];
 
 export const mockFeedbackReports: FeedbackReport[] = [
@@ -80,13 +70,6 @@ export function formatFeedbackDate(value: string) {
     timeStyle: "short",
     timeZone: "Asia/Kuala_Lumpur",
   }).format(new Date(value));
-}
-
-export function statusTone(status: FeedbackStatus) {
-  if (status === "Resolved") return "green";
-  if (status === "In progress") return "blue";
-  if (status === "Under review") return "amber";
-  return "teal";
 }
 
 export function createReport(input: {

@@ -35,7 +35,7 @@ app/api/news/                  News Route Handler API endpoint
 components/                    Reusable UI, shell, navigation, feedback, and map components
 lib/                           Local construction, feedback, news, admin, and store helpers
 styles/                        Global Tailwind and admin CSS entry points
-telegram-bot/bot.mjs           Standalone Telegram polling bot with mock reporting flows
+telegram-bot/bot.mjs           Telegram bot for submitting and tracking reports
 public/                        Static icons, logos, and image assets
 ```
 
@@ -60,6 +60,7 @@ public/                        Static icons, logos, and image assets
 | `/admin/login` | Redirect to the shared sign-in screen |
 | `/admin/construction` | Legacy staff construction management page |
 | `/api/news` | News API Route Handler |
+| `/api/complaints/[id]/photo` | Photo evidence, for the resident who sent it and staff |
 
 ## Getting started
 
@@ -82,41 +83,61 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 A signed-in resident can submit a complaint or feedback at `/feedback`.
 Supabase stores the report and issues a reference number. Residents can track
 their own reports and see updated statuses after refresh. The selected location
-is previewed on the map. Evidence uploads are not yet supported.
+is previewed on the map. One optional photo can be attached to each report.
 
-## Telegram mock bot
+## Telegram bot
 
-The project also includes a separate native Node.js polling bot under
-`telegram-bot/bot.mjs`. It is not connected to the website or a backend yet.
-The bot keeps mock reports in memory and supports:
+[@MutiaraConnectBot](https://t.me/MutiaraConnectBot) lets a resident submit
+complaints and feedback and check their status. A complaint asks for its
+type, location, description, optional photo and review. Feedback asks only for a
+message, optional photo and review, and is saved as "General feedback". The report title is
+taken from the start of the description. Reports go into the same
+Supabase `Complaint` table as the website, with `submissionChannel` set to
+`telegram`.
 
-- `/start` with a mock linking-code step; any non-empty code is accepted.
-- `/report` for complaint or feedback submission.
-- Category and mock location selection, including a mock “near me” option.
-- Optional Telegram image upload or skipping the image.
-- `/track` to check a report reference number.
-- `/myreports` to list reports submitted by the current Telegram chat.
-- `/cancel` and `/help`.
+A resident opens `/feedback`, chooses **Connect Telegram**, copies the code and
+sends it to the bot. The one-time code expires after 10 minutes.
 
-The bot token must remain local and must never be committed:
+| Command | Purpose |
+| --- | --- |
+| `/report` | Submit a complaint or feedback, with a location and optional photo |
+| `/myreports` | List the five latest reports |
+| `/track` | Check a report by reference number |
+| `/cancel` | Stop the current report |
+| `/help` | List the commands |
 
-PowerShell:
+### Set up
 
-```powershell
-$env:TELEGRAM_BOT_TOKEN = "YOUR_ROTATED_BOT_TOKEN"
-npm run telegram:bot
-```
+1. Apply `supabase/migrations/20261227010000_connect_telegram_bot.sql`.
+2. Add `TELEGRAM_BOT_TOKEN` and a long random `TELEGRAM_BOT_DB_SECRET` to
+   `.env.local`. Never commit them or give them a `NEXT_PUBLIC_` prefix.
+3. Register the secret once in the Supabase SQL Editor. Only its hash is stored:
 
-Command Prompt:
+   ```sql
+   INSERT INTO mutiara_private."TelegramBotSecret"
+   VALUES (encode(sha256('YOUR_TELEGRAM_BOT_DB_SECRET'), 'hex'));
+   ```
 
-```bat
-set TELEGRAM_BOT_TOKEN=YOUR_ROTATED_BOT_TOKEN
-npm run telegram:bot
-```
+4. Run `npm run telegram:bot` (Node.js 22.18 or later) and keep it running.
+   Only one copy can run at a time.
 
-The bot uses long polling and must be running in a terminal to respond. Its
-mock data resets when the process stops. Future backend integration can replace
-the mock linking, report storage, tracking, and Telegram notification logic.
+The bot compares a shared location with the LRT stations, the line and the
+published construction sites. The report records the nearest station and, for staff,
+the closest works within 1 km. A location
+more than 1 km away is refused. Telegram shares locations from phones only, so
+coordinates copied from Google Maps are accepted too. After a refusal the resident can still choose a station.
+The website form asks the same questions. Both use `lib/reporting.ts`.
+
+An unfinished report is lost if the bot restarts. Bot photos stay on Telegram: the
+database stores their file ID, and `/api/complaints/[id]/photo` shows them to
+the resident who sent them and to staff. That route needs `TELEGRAM_BOT_TOKEN`
+on the web server. Photos added on the website are resized to JPEG and kept in
+the private `complaint-photos` bucket created by
+`supabase/migrations/20261227020000_store_complaint_photos.sql`; the same route
+shows them. The bot does not send status notifications yet.
+
+Tests: `tests/telegramConversation.test.mjs`, and on a disposable database
+`tests/telegramPermissions.sql` and `tests/complaintPhotoPermissions.sql`.
 
 ## Responsive navigation and notifications
 
@@ -204,6 +225,4 @@ Complaint assignment and construction edits do not send notifications.
 
 ## Current status
 
-The feedback page includes a separate frontend-only Telegram linking mock that
-generates a six-digit code for the future website integration. It does not
-contact the standalone Telegram bot or perform an account connection.
+Notification delivery through Telegram is not built yet.
