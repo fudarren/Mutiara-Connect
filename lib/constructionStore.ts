@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
+import type { ConstructionInput, MapDetails } from "@/lib/constructionValidation";
 import type { ConstructionUpdate } from "@/types";
-
-type MapDetails = Pick<ConstructionUpdate, "affectedArea" | "detourRoutes" | "pedestrianRoutes" | "source" | "geometryAccuracy" | "impactBasis" | "trafficRestriction">;
 export type MappedUpdate = ConstructionUpdate & { recordId: string; zoneId: string };
 export type ConstructionZone = { zoneId: string; name: string };
 
@@ -71,23 +70,37 @@ export function useConstructionUpdates(staff = false) {
   return { updates, zones, loading, error, reload: () => readUpdates(staff).then(storeResult) };
 }
 
-export async function saveUpdate(update: ConstructionUpdate, zoneId: string, staffId: string, recordId?: string) {
-  const { affectedArea, detourRoutes, pedestrianRoutes, source, impactBasis, trafficRestriction, geometryAccuracy } = update;
-  const values = {
+export type SaveResult =
+  | { ok: true; recordId: string; notified: boolean }
+  | { ok: false; error: string; errors?: Record<string, string> };
+
+/**
+ * Sends the entry to the server API, which checks the staff session, validates every
+ * field and saves it. Publishing an entry for the first time notifies residents.
+ */
+export async function saveUpdate(update: ConstructionUpdate, zoneId: string, recordId?: string): Promise<SaveResult> {
+  const body: ConstructionInput = {
     zoneId, title: update.title, description: update.description, workType: update.workType,
-    affectedAreas: update.affectedRoads.join(", "), status: update.status, impactLevel: update.impactLevel,
+    affectedRoads: update.affectedRoads, status: update.status, impactLevel: update.impactLevel,
     startDate: update.startDate, endDate: update.endDate, isUrgent: update.isUrgent, isPublished: update.isPublished,
     workingHours: update.workingHours, pedestrianAccessInfo: update.pedestrianAccessInfo,
-    businessAccessInfo: update.businessAccessInfo,
-    mapDetails: { affectedArea, detourRoutes, pedestrianRoutes, source, impactBasis, trafficRestriction, geometryAccuracy },
+    businessAccessInfo: update.businessAccessInfo, affectedArea: update.affectedArea,
+    detourRoutes: update.detourRoutes, pedestrianRoutes: update.pedestrianRoutes, source: update.source,
+    impactBasis: update.impactBasis, trafficRestriction: update.trafficRestriction, geometryAccuracy: update.geometryAccuracy,
   };
-  const table = createClient().from("ConstructionUpdate");
-  const query = recordId
-    ? table.update(values, { count: "exact" }).eq("updateId", recordId)
-    : table.insert({ ...values, managedByStaffId: staffId }, { count: "exact" });
-  const { count, error } = await query;
-  if (error || count !== 1) console.error("Unable to save construction update.", error ?? `Affected rows: ${count}`);
-  return !error && count === 1;
+  try {
+    const response = await fetch(recordId ? `/api/construction/${encodeURIComponent(recordId)}` : "/api/construction", {
+      method: recordId ? "PATCH" : "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    const result = (await response.json().catch(() => null)) as SaveResult | null;
+    if (result && typeof result.ok === "boolean") return result;
+    return { ok: false, error: "Unable to save the entry. Please try again." };
+  } catch (error) {
+    console.error("Unable to save construction update.", error);
+    return { ok: false, error: "Unable to reach the server. Check your connection and try again." };
+  }
 }
 
 export async function removeUpdate(recordId: string) {

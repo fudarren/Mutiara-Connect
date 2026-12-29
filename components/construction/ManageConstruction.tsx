@@ -50,13 +50,15 @@ export function ManageConstruction() {
     if (!session || saving) return;
     setSaving(true);
     setActionError("");
-    const saved = await saveUpdate(update, zoneId, session.staffId, editingUpdate?.recordId);
-    if (!saved) setActionError("Unable to save the entry. Please try again.");
-    else {
-      await reload();
-      setEditing(null);
-      setMessage(`Saved: ${update.title}`);
+    const result = await saveUpdate(update, zoneId, editingUpdate?.recordId);
+    if (!result.ok) {
+      setSaving(false);
+      setActionError(result.error);
+      return result.errors;
     }
+    await reload();
+    setEditing(null);
+    setMessage(`Saved: ${update.title}.${result.notified ? " Residents have been notified." : ""}`);
     setSaving(false);
   }
 
@@ -64,10 +66,11 @@ export function ManageConstruction() {
     if (!session || saving) return;
     setSaving(true);
     setActionError("");
-    if (await saveUpdate({ ...u, isPublished: !u.isPublished }, u.zoneId, session.staffId, u.recordId)) {
+    const result = await saveUpdate({ ...u, isPublished: !u.isPublished }, u.zoneId, u.recordId);
+    if (result.ok) {
       await reload();
-      setMessage(`${u.title} is now ${u.isPublished ? "unpublished" : "published"}.`);
-    } else setActionError("Unable to change publication status.");
+      setMessage(`${u.title} is now ${u.isPublished ? "unpublished" : "published"}.${result.notified ? " Residents have been notified." : ""}`);
+    } else setActionError(`Unable to change publication status. ${result.error}`);
     setSaving(false);
   }
 

@@ -60,6 +60,8 @@ public/                        Static icons, logos, and image assets
 | `/admin/login` | Redirect to the shared sign-in screen |
 | `/admin/construction` | Legacy staff construction management page |
 | `/api/news` | News API Route Handler |
+| `/api/construction` | Staff: create a construction entry (POST) |
+| `/api/construction/[id]` | Staff: edit a construction entry (PATCH) |
 | `/api/complaints/[id]/photo` | Photo evidence, for the resident who sent it and staff |
 
 ## Getting started
@@ -221,7 +223,29 @@ For a walkthrough:
 4. Open **Announcements**, publish an Urgent announcement, and find it in
    the list. Refresh to check persistence.
 
-Complaint assignment and construction edits do not send notifications.
+Complaint assignment does not send notifications.
+
+### Construction entries: validation and notifications
+
+Staff saves go through `/api/construction` instead of writing to Supabase from
+the browser. The route checks that the request comes from this site, that the
+caller is signed-in staff, and every field
+([lib/constructionValidation.ts](lib/constructionValidation.ts)): allowed work
+types, statuses and impact levels, real dates in order, text length limits, and
+map points inside Penang. Fields such as the staff ID, slug and archive date are
+set by the server and never taken from the browser. The write then uses the staff
+member's own session, so row-level security and the database check still apply.
+
+When an entry is first published, the database trigger in
+`supabase/migrations/20261228010000_notify_construction_published.sql` creates
+a notification that links to the entry and expires after its end date. Every
+active resident whose preferences allow web updates (or urgent alerts, for
+urgent entries) receives it. Guests see it in the public feed. Editing a
+published entry or publishing it again does not send another notification,
+and entries that have already ended send none. Telegram delivery is not built.
+
+Tests: `node --experimental-strip-types --test tests/constructionValidation.test.mjs`,
+and on a disposable database `tests/constructionNotifications.sql`.
 
 ## Current status
 
