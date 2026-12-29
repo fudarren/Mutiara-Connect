@@ -83,7 +83,7 @@ Open [http://localhost:3000](http://localhost:3000) in your browser.
 A signed-in resident can submit a complaint or feedback at `/feedback`.
 Supabase stores the report and issues a reference number. Residents can track
 their own reports and see updated statuses after refresh. The selected location
-is previewed on the map. Photos can be attached through the Telegram bot only.
+is previewed on the map. One optional photo can be attached to each report.
 
 ## Telegram bot
 
@@ -225,5 +225,4 @@ Complaint assignment and construction edits do not send notifications.
 
 ## Current status
 
-Notification delivery through Telegram and photo uploads on the website are not
-built yet.
+Notification delivery through Telegram is not built yet.
