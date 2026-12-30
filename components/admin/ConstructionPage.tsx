@@ -22,11 +22,15 @@ export function ConstructionPage() {
   async function handleSave(update: ConstructionUpdate, zoneId: string) {
     if (!staff || saving) return;
     setSaving(true);
-    if (await saveUpdate(update, zoneId, staff.staffId, editingUpdate?.recordId)) {
-      await reload();
-      setEditing(null);
-      setMessage({ text: "Construction update saved.", error: false });
-    } else setMessage({ text: "Unable to save the update. Please try again.", error: true });
+    const result = await saveUpdate(update, zoneId, editingUpdate?.recordId);
+    if (!result.ok) {
+      setSaving(false);
+      setMessage({ text: result.error, error: true });
+      return result.errors;
+    }
+    await reload();
+    setEditing(null);
+    setMessage({ text: `Construction update saved.${result.notified ? " Residents have been notified." : ""}`, error: false });
     setSaving(false);
   }
 

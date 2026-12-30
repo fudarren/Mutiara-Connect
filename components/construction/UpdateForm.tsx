@@ -15,7 +15,8 @@ type Props = {
   initial?: MappedUpdate;
   zones: ConstructionZone[];
   saving: boolean;
-  onSave: (update: ConstructionUpdate, zoneId: string) => void;
+  /** Resolves with the server's field errors when the save is rejected. */
+  onSave: (update: ConstructionUpdate, zoneId: string) => Promise<Record<string, string> | void>;
   onCancel: () => void;
 };
 
@@ -103,7 +104,7 @@ export function UpdateForm({ initial, zones, saving, onSave, onCancel }: Props) 
     setFocusNonce((n) => n + 1);
   }
 
-  function submit(event: React.FormEvent) {
+  async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (saving) return;
     const next: Record<string, string> = {};
@@ -121,7 +122,7 @@ export function UpdateForm({ initial, zones, saving, onSave, onCancel }: Props) 
     setErrors(next);
     if (Object.keys(next).length > 0) return;
 
-    onSave({
+    const serverErrors = await onSave({
       updateId: initial?.updateId ?? "",
       title: title.trim(),
       description: description.trim(),
@@ -145,6 +146,7 @@ export function UpdateForm({ initial, zones, saving, onSave, onCancel }: Props) 
       impactBasis: initial && initial.impactLevel === impactLevel ? initial.impactBasis : undefined,
       trafficRestriction: initial?.workType === workType ? initial.trafficRestriction : undefined,
     }, zoneId);
+    if (serverErrors) setErrors(serverErrors);
   }
 
   const errorList = Object.values(errors).filter(Boolean);
