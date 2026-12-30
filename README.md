@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/penang-lrt.png" width="400" alt="Illustration of an LRT train passing George Town shophouses and Penang Bridge">
+  <img src="public/Mutiara-Connect-Logo.png" width="180" alt="Mutiara Connect logo">
 </p>
 
 # Mutiara Connect
