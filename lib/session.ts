@@ -102,7 +102,24 @@ export async function signIn(email: string, password: string): Promise<SessionRe
     password,
   });
   if (error || !data.user) return { ok: false, error: error?.message ?? "Unable to sign in." };
-  const accountError = await updateUserSnapshot(data.user);
+  return verifyAccount(data.user);
+}
+
+export async function registerResident(name: string, email: string, password: string, returnTo: string | null) {
+  const redirect = new URL("/login", window.location.origin);
+  if (returnTo && SIGN_IN_REQUIRED_PATHS.includes(returnTo)) redirect.searchParams.set("next", returnTo);
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim().toLowerCase(),
+    password,
+    options: { data: { name: name.trim() }, emailRedirectTo: redirect.href },
+  });
+  if (error) return { ok: false, error: error.message } as const;
+  if (!data.session) return { ok: true, confirmEmail: true } as const;
+  return verifyAccount(data.session.user);
+}
+
+async function verifyAccount(user: User): Promise<SessionResult> {
+  const accountError = await updateUserSnapshot(user);
   if (!accountError) return { ok: true };
   const { error: signOutError } = await supabase.auth.signOut();
   if (signOutError) console.error("Unable to clear the unverified session.", signOutError);

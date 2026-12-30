@@ -1,9 +1,9 @@
-export const TELEGRAM_LINK_PREFERENCE_KEY = "mutiara-connect.telegram-link-enabled";
-export const TELEGRAM_LINK_PREFERENCE_EVENT = "mutiara-connect:telegram-link-preference-changed";
-export const DEFAULT_TELEGRAM_LINK_ENABLED = true;
+import { createClient } from "@/lib/supabase/client";
 
-export function readTelegramLinkEnabled() {
-  if (typeof window === "undefined") return DEFAULT_TELEGRAM_LINK_ENABLED;
-
-  return window.localStorage.getItem(TELEGRAM_LINK_PREFERENCE_KEY) !== "false";
+export function readNotificationPreferences(userId: string) {
+  return createClient()
+    .from("NotificationPreference")
+    .select("createdAt, updatedAt, receiveUrgentAlerts, receiveUpdateNotifications, quietHours, telegramEnabled, webEnabled")
+    .eq("userId", userId)
+    .single();
 }

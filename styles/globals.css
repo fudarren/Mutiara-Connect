@@ -1,5 +1,21 @@
 @import "tailwindcss";
 
+button,
+[role="button"],
+input:is([type="button"], [type="submit"], [type="reset"], [type="image"]),
+input::file-selector-button,
+summary {
+  cursor: pointer;
+}
+
+button:disabled,
+button[aria-disabled="true"],
+[role="button"][aria-disabled="true"],
+input:disabled:is([type="button"], [type="submit"], [type="reset"], [type="image"]),
+input:disabled::file-selector-button {
+  cursor: not-allowed;
+}
+
 .portal-footer {
   flex-shrink: 0;
   border-top: 1px solid #dce3e9;

@@ -31,11 +31,14 @@ app/notification/              Notification centre
 app/notification-preferences/  Notification preferences page
 app/admin/(dashboard)/         Staff overview, complaints, updates, and announcements
 app/login/                     Shared public and administrator sign-in
+app/register/                  Resident registration
 app/api/news/                  News Route Handler API endpoint
 components/                    Reusable UI, shell, navigation, feedback, and map components
 lib/                           Local construction, feedback, news, admin, and store helpers
 styles/                        Global Tailwind and admin CSS entry points
-telegram-bot/bot.mjs           Telegram bot for submitting and tracking reports
+lib/telegram-bot/              Telegram bot for submitting and tracking reports
+supabase/migrations/           Base schema and subsequent SQL migrations
+supabase/scripts/              One-time data import tools
 public/                        Static icons, logos, and image assets
 ```
 
@@ -57,6 +60,7 @@ public/                        Static icons, logos, and image assets
 | `/admin/updates` | Create, edit and remove construction updates |
 | `/admin/announcements` | Publish and review announcements |
 | `/login` | Sign-in screen for both roles |
+| `/register` | Create a resident account |
 | `/admin/login` | Redirect to the shared sign-in screen |
 | `/admin/construction` | Legacy staff construction management page |
 | `/api/news` | News API Route Handler |
@@ -177,7 +181,12 @@ are not mounted. After signing in from that prompt, the user returns to the
 requested page. Return destinations are limited to these two internal routes.
 Signed-out visits to `/admin` routes are still redirected to `/login`.
 
-Sign in using an existing Supabase Auth account. Residents land on `/`.
+Residents can choose **Create account** on the sign-in page. Enable email
+signups in Supabase Auth and allow the site's `/login` redirect URL for
+confirmation emails. The signup trigger creates the resident profile and
+notification preferences. If confirmation is enabled, open the email link in
+the same browser or sign in after confirming. Otherwise the new session starts
+immediately. Residents land on `/` by default.
 Active staff with an Administrator, Authority officer, or Project officer role
 land on `/admin`. Only these staff see the Staff navigation and can open admin routes,
 including the legacy construction management page. A public user who enters
@@ -199,15 +208,17 @@ users until expiry. Signed-in users can mark them as read. Publishing does not
 send a Telegram message or contact individual residents.
 
 Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
-`.env.local`. On a new disposable database only, apply
-[the base schema](scripts/mutiara_connect_schema.sql), then apply the files in
-[supabase/migrations](supabase/migrations) in filename order. For an existing
-project, confirm the baseline and run only the unapplied migrations. Use
+`.env.local`. For a fresh database, apply the SQL files in
+[supabase/migrations](supabase/migrations) in filename order, starting with
+[the base schema](supabase/migrations/20261212000000_mutiara_connect_schema.sql).
+For an existing database that already has the base schema, skip the first file.
+If using Supabase migration tracking, confirm the schema matches and mark
+`20261212000000` as applied before pushing any pending migrations. Use
 [the complaint checks](tests/complaintPermissions.sql) and
 [the publication checks](tests/publicationPermissions.sql) on a disposable database.
 
 To preserve the public links for the five sourced notices, generate the
-one-time import with `node scripts\import-construction-notices.mjs <staff-email>`
+one-time import with `node supabase/scripts/import-construction-notices.mjs <staff-email>`
 on Node.js 24 and run the reviewed output in Supabase SQL Editor. Use an active
 administrator's email. The import skips existing slugs and does not import the
 older browser-only fixtures.
@@ -244,8 +255,12 @@ urgent entries) receives it. Guests see it in the public feed. Editing a
 published entry or publishing it again does not send another notification,
 and entries that have already ended send none. Telegram delivery is not built.
 
-Tests: `node --experimental-strip-types --test tests/constructionValidation.test.mjs`,
-and on a disposable database `tests/constructionNotifications.sql`.
+Run `npm run test:notifications` to test construction alerts and staff announcements
+in an in-memory PostgreSQL database (PGlite). The tests use simulated Supabase
+Auth users and the project's SQL triggers and policies. They need no credentials
+and never contact the deployed database. Run
+`node --experimental-strip-types --test tests/constructionValidation.test.mjs`
+for construction input validation.
 
 ## Current status
 

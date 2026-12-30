@@ -35,7 +35,7 @@ function ShellForPath({ children }: { children: React.ReactNode }) {
   const hydrated = useHydrated();
   const { user, loading } = useUserSession();
   const dashboardRoutes = ["/admin", "/admin/complaints", "/admin/updates", "/admin/announcements"];
-  const loginRoute = pathname === "/login" || pathname === "/admin/login";
+  const loginRoute = pathname === "/login" || pathname === "/register" || pathname === "/admin/login";
   const adminRoute = pathname === "/admin" || pathname.startsWith("/admin/");
   const signInRequired = SIGN_IN_REQUIRED_PATHS.includes(pathname);
 

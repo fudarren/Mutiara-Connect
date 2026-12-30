@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "telegram:bot": "node --env-file=.env.local telegram-bot/bot.mjs"
+    "test:notifications": "node --test tests/notifications.test.mjs",
+    "telegram:bot": "node --env-file=.env.local lib/telegram-bot/bot.mjs"
   },
   "dependencies": {
     "@supabase/ssr": "^0.12.7",
@@ -20,6 +21,7 @@
     "three": "^0.188.0"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@tailwindcss/turbopack": "^4",
     "@types/geojson": "^7946.0.16",
     "@types/leaflet": "^1.9.22",

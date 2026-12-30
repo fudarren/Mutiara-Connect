@@ -1,8 +1,8 @@
-import { constructionNotices } from "../lib/constructionNotices.ts";
+import { constructionNotices } from "../../lib/constructionNotices.ts";
 
 const staffEmail = process.argv[2]?.trim().toLowerCase();
 if (!staffEmail || !/^[^@\s]+@[^@\s]+$/.test(staffEmail)) {
-  console.error("Usage: node scripts\\import-construction-notices.mjs <active-administrator-email>");
+  console.error("Usage: node supabase/scripts/import-construction-notices.mjs <active-administrator-email>");
   process.exit(1);
 }
 
