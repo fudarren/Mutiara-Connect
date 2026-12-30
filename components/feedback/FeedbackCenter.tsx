@@ -6,7 +6,7 @@ import { ReportItem } from "@/components/feedback/ReportItem";
 import { LineHero } from "@/components/line/LineHero";
 import { TelegramConnectCard } from "@/components/feedback/TelegramConnectCard";
 import { feedbackStatusOrder } from "@/lib/feedback";
-import { TELEGRAM_LINK_PREFERENCE_EVENT, readTelegramLinkEnabled } from "@/lib/notificationPreferences";
+import { readNotificationPreferences } from "@/lib/notificationPreferences";
 import { useUserSession } from "@/lib/session";
 import { findComplaint, listComplaints, type StoredComplaint } from "@/lib/supabase/complaints";
 
@@ -59,7 +59,7 @@ function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: b
   const [station, setStation] = useState<string | null>(null);
   const [filter, setFilter] = useState("All");
   const [showAll, setShowAll] = useState(false);
-  const [telegramLinkEnabled, setTelegramLinkEnabled] = useState(true);
+  const [telegramLink, setTelegramLink] = useState<"loading" | "enabled" | "disabled" | "error">("loading");
 
   useEffect(() => {
     let active = true;
@@ -74,15 +74,22 @@ function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: b
   }, [ownerId]);
 
   useEffect(() => {
-    const syncTelegramLinkPreference = () => setTelegramLinkEnabled(readTelegramLinkEnabled());
-    syncTelegramLinkPreference();
-    window.addEventListener("storage", syncTelegramLinkPreference);
-    window.addEventListener(TELEGRAM_LINK_PREFERENCE_EVENT, syncTelegramLinkPreference);
+    if (!canSubmit) return;
+    let latest = 0;
+    async function refreshPreference() {
+      const request = ++latest;
+      const { data, error } = await readNotificationPreferences(ownerId);
+      if (request !== latest) return;
+      if (error || !data) return setTelegramLink("error");
+      setTelegramLink(data.telegramEnabled ? "enabled" : "disabled");
+    }
+    void refreshPreference();
+    window.addEventListener("focus", refreshPreference);
     return () => {
-      window.removeEventListener("storage", syncTelegramLinkPreference);
-      window.removeEventListener(TELEGRAM_LINK_PREFERENCE_EVENT, syncTelegramLinkPreference);
+      latest++;
+      window.removeEventListener("focus", refreshPreference);
     };
-  }, []);
+  }, [canSubmit, ownerId]);
 
   const matching = filter === "All" ? reports : reports.filter((report) => report.status === filter);
   const visible = showAll ? matching : matching.slice(0, shortList);
@@ -101,7 +108,10 @@ function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: b
             : <p className="p-5 text-[15px] leading-6">Sign in with a resident account to send a report.</p>}
         </section>
         <aside className="grid gap-5" aria-label="Other ways to report and track">
-          {canSubmit && telegramLinkEnabled && <TelegramConnectCard userId={ownerId} />}
+          {canSubmit && telegramLink === "enabled" && <TelegramConnectCard userId={ownerId} />}
+          {canSubmit && telegramLink === "error" && (
+            <p role="alert" className={`${card} p-5 text-sm text-[#b3202a]`}>Unable to load your Telegram preference. Refresh to try again.</p>
+          )}
           <TrackReport ownerId={ownerId} />
         </aside>
       </div>

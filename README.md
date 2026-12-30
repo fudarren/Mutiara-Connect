@@ -1,252 +1,185 @@
-# Mutiara-Connect
+<p align="center">
+  <img src="public/penang-lrt.png" width="400" alt="Illustration of an LRT train passing George Town shophouses and Penang Bridge">
+</p>
 
-Mutiara-Connect is a community portal for tracking construction news,
-project updates, road diversions, and public notifications related to the
-Penang LRT development.
+# Mutiara Connect
 
-## Project goals
+Mutiara Connect is a community portal for the **Penang LRT Mutiara Line**. Residents can check where construction affects their journey, follow road diversions and report issues to the project team.
 
-- Provide construction updates through an interactive map.
-- Enable submission and tracking of public complaints.
-- Deliver timely notifications on construction updates and disruptions.
-- Support construction information and complaint management.
+**Deployment status** — Vercel deployment is planned. The setup below runs the portal locally.
 
-## Tech stack
+[Getting started](#getting-started) · [Testing](#testing) · [Telegram bot](#telegram-bot) · [Vercel deployment](#vercel-deployment) · [Repository structure](#repository-structure)
 
-- Next.js 16 with the App Router
-- React 19
-- TypeScript
-- Tailwind CSS 4
-- ESLint
-- Leaflet for interactive construction maps
+## Features
 
-## Project structure
-
-```text
-app/                           App Router layouts, pages, loading, and error states
-app/news/                      News listing and dynamic news detail pages
-app/projects/                  Construction map and dynamic construction details
-app/feedback/                  Community complaints and feedback centre
-app/notification/              Notification centre
-app/notification-preferences/  Notification preferences page
-app/admin/(dashboard)/         Staff overview, complaints, updates, and announcements
-app/login/                     Shared public and administrator sign-in
-app/api/news/                  News Route Handler API endpoint
-components/                    Reusable UI, shell, navigation, feedback, and map components
-lib/                           Local construction, feedback, news, admin, and store helpers
-styles/                        Global Tailwind and admin CSS entry points
-telegram-bot/bot.mjs           Telegram bot for submitting and tracking reports
-public/                        Static icons, logos, and image assets
-```
-
-## Routes
-
-| Route | Purpose |
+| Who | What they can do |
 | --- | --- |
-| `/` | Portal homepage and latest updates |
-| `/news` | Construction news listing |
-| `/news/[id]` | Individual news update |
-| `/projects` | Interactive construction map and project list |
-| `/projects/[id]` | Individual construction update details |
-| `/feedback` | Community complaints, feedback, status tracking, and report history |
-| `/notification` | Notification centre with search and filters |
-| `/notification-preferences` | In-app and Telegram notification settings |
-| `/about` | Portal information |
-| `/admin` | Admin and management dashboard overview |
-| `/admin/complaints` | Review, update and assign complaints |
-| `/admin/updates` | Create, edit and remove construction updates |
-| `/admin/announcements` | Publish and review announcements |
-| `/login` | Sign-in screen for both roles |
-| `/admin/login` | Redirect to the shared sign-in screen |
-| `/admin/construction` | Legacy staff construction management page |
-| `/api/news` | News API Route Handler |
-| `/api/construction` | Staff: create a construction entry (POST) |
-| `/api/construction/[id]` | Staff: edit a construction entry (PATCH) |
-| `/api/complaints/[id]/photo` | Photo evidence, for the resident who sent it and staff |
+| Guests | Explore the interactive construction map, view project details, read news and browse public announcements. |
+| Residents | Submit complaints or feedback with an optional photo, track reports by reference number, review report history and manage web alerts. |
+| Staff | Review and assign reports, update their status, publish or archive construction updates and post announcements. |
+
+### How notifications work
+
+Publishing a mapped construction entry that has not ended creates a web notification linked to the project. Residents receive routine or urgent alerts according to their preferences. The alert expires after the final day of work in Malaysia time. Editing or republishing the entry while the alert is active does not create a duplicate.
+
+Announcements appear in the public feed until they expire. Signed-in users can mark them as read. Complaint assignment does not send an alert. The optional Telegram bot supports reporting and tracking only.
+
+## Technology
+
+| Area | Tools |
+| --- | --- |
+| Web application | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 |
+| Maps and visualisation | Leaflet, Three.js |
+| Data and authentication | Supabase Auth, PostgreSQL, Supabase Storage |
+| Telegram integration | Node.js, Telegram Bot API |
+| Testing and quality | Node.js test runner, PGlite, ESLint |
 
 ## Getting started
 
-Install dependencies:
+Use **Node.js 24**, npm and a Supabase project with Auth, PostgreSQL and Storage. The Telegram bot is optional.
+
+### 1. Clone the repository
 
 ```bash
-npm install
+git clone https://github.com/fudarren/Mutiara-Connect.git
+cd Mutiara-Connect
+npm ci
 ```
 
-Start the development server:
+### 2. Prepare Supabase
+
+1. For a **new project**, run the SQL files in [supabase/migrations](supabase/migrations) in ascending filename order. Start with the [base schema](supabase/migrations/20261212000000_mutiara_connect_schema.sql) before creating Auth users.
+2. Enable email and password registration in Supabase Auth. Keep **Confirm email** enabled for email verification.
+3. For local development, set the Auth Site URL to `http://localhost:3000` and allow `http://localhost:3000/login` as a [redirect URL](https://supabase.com/docs/guides/auth/redirect-urls).
+
+> [!IMPORTANT]
+> For an existing database, check its migration history and apply only missing changes. If the base schema was installed manually, confirm that it matches version `20261212000000` and reconcile the migration history before pushing further migrations. Do not rerun the base schema.
+
+### 3. Configure the environment
+
+Create `.env.local` in the repository root and replace the placeholders with values from your Supabase project.
+
+```dotenv
+NEXT_PUBLIC_SUPABASE_URL=https://your-project-ref.supabase.co
+NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY=your-publishable-key
+```
+
+Keep `.env.local` out of Git. Values prefixed with `NEXT_PUBLIC_` are available to the browser. Use the publishable key here and keep all private keys and bot credentials server-side.
+
+### 4. Start the application
 
 ```bash
 npm run dev
 ```
 
-Open [http://localhost:3000](http://localhost:3000) in your browser.
+Open [localhost:3000](http://localhost:3000). Choose **Continue as guest** to browse, or [create a resident account](http://localhost:3000/register). If email confirmation is enabled, follow the link in your inbox to finish registration.
 
-## Community feedback module
+The signup trigger creates a resident profile and notification preferences. Staff access requires a separately provisioned staff account. Both roles use the [same sign-in page](http://localhost:3000/login).
 
-A signed-in resident can submit a complaint or feedback at `/feedback`.
-Supabase stores the report and issues a reference number. Residents can track
-their own reports and see updated statuses after refresh. The selected location
-is previewed on the map. One optional photo can be attached to each report.
+### 5. Explore the portal
 
-## Telegram bot
+| Area | Routes |
+| --- | --- |
+| Home and project information | `/`, `/about` |
+| Construction map and details | `/projects`, `/projects/[id]` |
+| News and articles | `/news`, `/news/[id]` |
+| Registration and sign-in | `/register`, `/login` |
+| Report submission and tracking | `/feedback` |
+| Web alerts and settings | `/notification`, `/notification-preferences` |
+| Staff dashboard | `/admin`, `/admin/complaints`, `/admin/updates`, `/admin/announcements` |
 
-[@MutiaraConnectBot](https://t.me/MutiaraConnectBot) lets a resident submit
-complaints and feedback and check their status. A complaint asks for its
-type, location, description, optional photo and review. Feedback asks only for a
-message, optional photo and review, and is saved as "General feedback". The report title is
-taken from the start of the description. Reports go into the same
-Supabase `Complaint` table as the website, with `submissionChannel` set to
-`telegram`.
+<details>
+<summary>Optional import of construction notices</summary>
 
-A resident opens `/feedback`, chooses **Connect Telegram**, copies the code and
-sends it to the bot. The one-time code expires after 10 minutes.
+To load the five bundled notices, run the [import generator](supabase/scripts/import-construction-notices.mjs) with the email of an active administrator in your database.
+
+```bash
+node supabase/scripts/import-construction-notices.mjs admin@example.com
+```
+
+Review the generated SQL before running it in the Supabase SQL Editor. The import preserves existing public links and skips notices whose slugs already exist.
+
+</details>
+
+## Testing
 
 | Command | Purpose |
 | --- | --- |
-| `/report` | Submit a complaint or feedback, with a location and optional photo |
-| `/myreports` | List the five latest reports |
-| `/track` | Check a report by reference number |
-| `/cancel` | Stop the current report |
-| `/help` | List the commands |
+| `npm run lint` | Check the code with ESLint. |
+| `npx tsc --noEmit` | Check TypeScript types. |
+| `npm run test:notifications` | Test resident profile creation, notifications, read receipts and Telegram link preferences in memory. |
+| `node --test tests/constructionValidation.test.mjs` | Check construction input validation. |
+| `node --test tests/telegramConversation.test.mjs` | Check bot conversations without running the bot. |
+| `npm run build` | Create a production build. |
+| `npm start` | Serve the production build locally. |
 
-### Set up
+The notification suite uses PGlite with simulated Auth users and the project's database triggers and policies. It needs no Supabase credentials. Run standalone [SQL permission tests](tests) only against a disposable database with the required migrations.
 
-1. Apply `supabase/migrations/20261227010000_connect_telegram_bot.sql`.
-2. Add `TELEGRAM_BOT_TOKEN` and a long random `TELEGRAM_BOT_DB_SECRET` to
-   `.env.local`. Never commit them or give them a `NEXT_PUBLIC_` prefix.
-3. Register the secret once in the Supabase SQL Editor. Only its hash is stored:
+## Telegram bot
 
-   ```sql
-   INSERT INTO mutiara_private."TelegramBotSecret"
-   VALUES (encode(sha256('YOUR_TELEGRAM_BOT_DB_SECRET'), 'hex'));
+Residents can enable **Telegram Link** in **Notification Preferences**, save the change and select **Connect Telegram** on the **Report Issue** page. Send the one-time code to the configured bot within 10 minutes.
+
+| Command | Action |
+| --- | --- |
+| `/report` | Submit a complaint or feedback with an optional photo. |
+| `/myreports` | Show the five most recent reports. |
+| `/track` | Check a report by reference number. |
+| `/cancel` | Cancel an unfinished report. |
+| `/help` | List available commands. |
+
+<details>
+<summary>Configure and run a bot for your own installation</summary>
+
+1. Set `TELEGRAM_BOT_URL` in [lib/supabase/telegram.ts](lib/supabase/telegram.ts) to your bot's public link.
+2. Add the following private values to `.env.local` alongside the Supabase settings. Use a long, randomly generated database secret.
+
+   ```dotenv
+   TELEGRAM_BOT_TOKEN=your-bot-token
+   TELEGRAM_BOT_DB_SECRET=your-random-secret
    ```
 
-4. Run `npm run telegram:bot` (Node.js 22.18 or later) and keep it running.
-   Only one copy can run at a time.
+3. Generate the database secret's SHA-256 hash locally.
 
-The bot compares a shared location with the LRT stations, the line and the
-published construction sites. The report records the nearest station and, for staff,
-the closest works within 1 km. A location
-more than 1 km away is refused. Telegram shares locations from phones only, so
-coordinates copied from Google Maps are accepted too. After a refusal the resident can still choose a station.
-The website form asks the same questions. Both use `lib/reporting.ts`.
+   ```bash
+   node --env-file=.env.local -e "console.log(require('node:crypto').createHash('sha256').update(process.env.TELEGRAM_BOT_DB_SECRET).digest('hex'))"
+   ```
 
-An unfinished report is lost if the bot restarts. Bot photos stay on Telegram: the
-database stores their file ID, and `/api/complaints/[id]/photo` shows them to
-the resident who sent them and to staff. That route needs `TELEGRAM_BOT_TOKEN`
-on the web server. Photos added on the website are resized to JPEG and kept in
-the private `complaint-photos` bucket created by
-`supabase/migrations/20261227020000_store_complaint_photos.sql`; the same route
-shows them. The bot does not send status notifications yet.
+4. Replace the placeholder with the resulting hexadecimal hash and run this statement once in the Supabase SQL Editor.
 
-Tests: `tests/telegramConversation.test.mjs`, and on a disposable database
-`tests/telegramPermissions.sql` and `tests/complaintPhotoPermissions.sql`.
+   ```sql
+   INSERT INTO mutiara_private."TelegramBotSecret" ("secretHash")
+   VALUES ('your-sha256-hex-hash');
+   ```
 
-## Responsive navigation and notifications
+5. Run `npm run telegram:bot` in a separate terminal. Keep one instance running per bot token. Restarting the worker clears unfinished reports.
 
-- Desktop uses a fixed left navigation sidebar.
-- Mobile uses a right-side sliding navigation drawer with labelled menu items.
-- The header notification bell opens a popover containing all unread alerts.
-- Notification cards and alert actions link to their related construction detail
-  pages.
-- The community footer includes the project logo and grouped links to existing
-  portal pages. It is hidden on mobile to preserve space. The admin portal uses
-  a compact matching footer that remains visible on mobile.
+Web uploads are stored in the private `complaint-photos` bucket. Telegram photos remain on Telegram. The web server needs `TELEGRAM_BOT_TOKEN` to display those photos to the submitting resident and authorised staff.
 
-Development access also supports `127.0.0.1` and `127.0.0.2`. These loopback
-hosts are explicitly allowed for Next.js dev resources, including hot reload;
-other cross-origin hosts remain blocked. Restart the development server after
-changing `allowedDevOrigins` in [next.config.ts](./next.config.ts).
+</details>
 
-## Verification commands
+## Vercel deployment
 
-```bash
-npm run lint
-npm run build
+The web application is intended for [Next.js hosting on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs). The Telegram bot runs as a separate long-lived process.
+
+- [ ] Prepare the production Supabase project and apply any pending migrations.
+- [ ] Import the GitHub repository into Vercel using the Next.js preset.
+- [ ] Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) for the target environment. Add `TELEGRAM_BOT_TOKEN` only if the web app needs to display Telegram photos.
+- [ ] Deploy the web application. Set the Supabase Auth Site URL to the production origin and allow the production `/login` redirect.
+- [ ] Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
+- [ ] If Telegram reporting is enabled, host the polling worker separately with its own environment configuration.
+
+## Repository structure
+
+```text
+app/                  Pages, layouts and API routes
+components/           Shared UI and feature components
+lib/                  Session handling, business logic and data access
+  supabase/           Supabase clients and queries
+  telegram-bot/       Polling worker and conversation flow
+public/               Images, icons and static assets
+styles/               Shared, sign-in and staff stylesheets
+supabase/
+  migrations/         Base schema and ordered database changes
+  scripts/            One-time data import tools
+tests/                Node.js tests and SQL permission checks
 ```
-
-## Admin and management dashboard
-
-Guests can browse the community homepage, construction map and detail pages,
-news, and notifications without signing in. `/login` also offers **Continue
-as guest**. Guest headers and mobile menus show **Sign in** instead of Sign out.
-
-Complaint/feedback submission at `/feedback` and notification preferences at
-`/notification-preferences` require sign-in. Direct visits and navigation links
-show a sign-in prompt for guests, and the forms and Telegram linking controls
-are not mounted. After signing in from that prompt, the user returns to the
-requested page. Return destinations are limited to these two internal routes.
-Signed-out visits to `/admin` routes are still redirected to `/login`.
-
-Sign in using an existing Supabase Auth account. Residents land on `/`.
-Active staff with an Administrator, Authority officer, or Project officer role
-land on `/admin`. Only these staff see the Staff navigation and can open admin routes,
-including the legacy construction management page. A public user who enters
-an admin URL is sent to `/`. Sign-out is available in the public header,
-mobile menu, and admin sidebar, returning to `/login`. The visitor can then
-continue browsing as a guest.
-
-Supabase Auth uses cookies. Admin routes verify the account server-side.
-Complaint access is also enforced in Postgres. Residents can submit and view
-their own reports. Active staff can read the queue and assign or update reports.
-Both staff construction editors and the public map use the same mapped
-Supabase records. Drafts are visible to staff only. Removing an update archives
-it and hides it from the public without deleting the database record or its
-notification links. Existing records without map geometry remain in Supabase
-but are not displayed by the map or the mapped-entry editors.
-
-Announcements appear in the web notification feed for guests and signed-in
-users until expiry. Signed-in users can mark them as read. Publishing does not
-send a Telegram message or contact individual residents.
-
-Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` in
-`.env.local`. On a new disposable database only, apply
-[the base schema](scripts/mutiara_connect_schema.sql), then apply the files in
-[supabase/migrations](supabase/migrations) in filename order. For an existing
-project, confirm the baseline and run only the unapplied migrations. Use
-[the complaint checks](tests/complaintPermissions.sql) and
-[the publication checks](tests/publicationPermissions.sql) on a disposable database.
-
-To preserve the public links for the five sourced notices, generate the
-one-time import with `node scripts\import-construction-notices.mjs <staff-email>`
-on Node.js 24 and run the reviewed output in Supabase SQL Editor. Use an active
-administrator's email. The import skips existing slugs and does not import the
-older browser-only fixtures.
-
-For a walkthrough:
-
-1. As a resident, submit a report at `/feedback` and keep its reference number.
-2. As staff, open **Complaints**, search for that reference, assign the report and
-   change its status. Check the overview count, then sign back in as the resident
-   and confirm the status by tracking that reference.
-3. Open **Construction updates** and create an update. Edit it, cancel a
-   removal, and then confirm removal.
-4. Open **Announcements**, publish an Urgent announcement, and find it in
-   the list. Refresh to check persistence.
-
-Complaint assignment does not send notifications.
-
-### Construction entries: validation and notifications
-
-Staff saves go through `/api/construction` instead of writing to Supabase from
-the browser. The route checks that the request comes from this site, that the
-caller is signed-in staff, and every field
-([lib/constructionValidation.ts](lib/constructionValidation.ts)): allowed work
-types, statuses and impact levels, real dates in order, text length limits, and
-map points inside Penang. Fields such as the staff ID, slug and archive date are
-set by the server and never taken from the browser. The write then uses the staff
-member's own session, so row-level security and the database check still apply.
-
-When an entry is first published, the database trigger in
-`supabase/migrations/20261228010000_notify_construction_published.sql` creates
-a notification that links to the entry and expires after its end date. Every
-active resident whose preferences allow web updates (or urgent alerts, for
-urgent entries) receives it. Guests see it in the public feed. Editing a
-published entry or publishing it again does not send another notification,
-and entries that have already ended send none. Telegram delivery is not built.
-
-Tests: `node --experimental-strip-types --test tests/constructionValidation.test.mjs`,
-and on a disposable database `tests/constructionNotifications.sql`.
-
-## Current status
-
-Notification delivery through Telegram is not built yet.

@@ -3,13 +3,11 @@
 import { useEffect, useState } from "react";
 import { PortalIcon } from "@/components/PortalIcons";
 import { createClient } from "@/lib/supabase/client";
-import {
-  DEFAULT_TELEGRAM_LINK_ENABLED,
-  TELEGRAM_LINK_PREFERENCE_EVENT,
-  TELEGRAM_LINK_PREFERENCE_KEY,
-} from "@/lib/notificationPreferences";
+import { readNotificationPreferences } from "@/lib/notificationPreferences";
+import { useUserSession } from "@/lib/session";
 
 type Preferences = {
+  telegramEnabled: boolean;
   receiveUrgentAlerts: boolean;
   receiveUpdateNotifications: boolean;
   quietHours: boolean;
@@ -17,6 +15,7 @@ type Preferences = {
 };
 
 const initialPreferences: Preferences = {
+  telegramEnabled: false,
   receiveUrgentAlerts: true,
   receiveUpdateNotifications: true,
   quietHours: true,
@@ -49,8 +48,12 @@ function Toggle({
 }
 
 export function NotificationPreferences() {
+  const { user } = useUserSession();
+  return user ? <AccountPreferences key={user.id} userId={user.id} /> : null;
+}
+
+function AccountPreferences({ userId }: { userId: string }) {
   const [preferences, setPreferences] = useState(initialPreferences);
-  const [telegramLinkEnabled, setTelegramLinkEnabled] = useState(DEFAULT_TELEGRAM_LINK_ENABLED);
   const [showSuccess, setShowSuccess] = useState(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -60,13 +63,7 @@ export function NotificationPreferences() {
   useEffect(() => {
     let cancelled = false;
     async function loadPreferences() {
-      const { data: authData } = await supabase.auth.getUser();
-      if (!authData.user) return;
-      const { data, error: loadError } = await supabase
-        .from("NotificationPreference")
-        .select("createdAt, updatedAt, receiveUrgentAlerts, receiveUpdateNotifications, quietHours, telegramEnabled, webEnabled")
-        .eq("userId", authData.user.id)
-        .maybeSingle();
+      const { data, error: loadError } = await readNotificationPreferences(userId);
       if (cancelled) return;
       if (loadError) {
         setError("Unable to load notification preferences.");
@@ -74,20 +71,19 @@ export function NotificationPreferences() {
         return;
       }
       if (data) {
-        setPreferences((current) => ({
-          ...current,
+        setPreferences({
+          telegramEnabled: data.telegramEnabled,
           receiveUrgentAlerts: data.receiveUrgentAlerts,
           receiveUpdateNotifications: data.receiveUpdateNotifications,
           quietHours: data.quietHours,
           webEnabled: data.webEnabled,
-        }));
-        setTelegramLinkEnabled(data.telegramEnabled);
+        });
         setSyncedAt(data.updatedAt ?? data.createdAt ?? null);
       }
     }
     void loadPreferences();
     return () => { cancelled = true; };
-  }, [supabase]);
+  }, [userId]);
 
   useEffect(() => {
     if (!showSuccess) return;
@@ -103,40 +99,24 @@ export function NotificationPreferences() {
       document.removeEventListener("visibilitychange", hideWhenLeaving);
       window.removeEventListener("pagehide", hideWhenLeaving);
     };
-  }, [showSuccess]);
+  }, [showSuccess, syncedAt]);
 
   const toggle = (key: keyof Preferences) => {
     setPreferences((current) => ({ ...current, [key]: !current[key] }));
   };
 
-  const toggleTelegramLink = () => {
-    setTelegramLinkEnabled((current) => !current);
-  };
-
   const reset = () => {
     setPreferences(initialPreferences);
-    setTelegramLinkEnabled(DEFAULT_TELEGRAM_LINK_ENABLED);
   };
   const savePreferences = async () => {
+    setShowSuccess(false);
     setSaving(true);
     setError("");
-    const { data: authData } = await supabase.auth.getUser();
-    if (!authData.user) {
-      setError("Sign in with a Supabase account before saving preferences.");
-      setSaving(false);
-      return;
-    }
     const { data: savedPreference, error: saveError } = await supabase
       .from("NotificationPreference")
-      .update({
-        receiveUrgentAlerts: preferences.receiveUrgentAlerts,
-        receiveUpdateNotifications: preferences.receiveUpdateNotifications,
-        quietHours: preferences.quietHours,
-        telegramEnabled: telegramLinkEnabled,
-        webEnabled: preferences.webEnabled,
-      })
-      .eq("userId", authData.user.id)
-      .select("createdAt, updatedAt")
+      .update(preferences)
+      .eq("userId", userId)
+      .select("updatedAt")
       .single();
     setSaving(false);
     if (saveError) {
@@ -144,9 +124,7 @@ export function NotificationPreferences() {
       console.error("Unable to save notification preferences.", saveError);
       return;
     }
-    window.localStorage.setItem(TELEGRAM_LINK_PREFERENCE_KEY, String(telegramLinkEnabled));
-    window.dispatchEvent(new Event(TELEGRAM_LINK_PREFERENCE_EVENT));
-    setSyncedAt(savedPreference?.updatedAt ?? savedPreference?.createdAt ?? new Date().toISOString());
+    setSyncedAt(savedPreference.updatedAt);
     setShowSuccess(true);
   };
 
@@ -154,7 +132,7 @@ export function NotificationPreferences() {
     ? new Intl.DateTimeFormat("en-MY", {
         timeZone: "Asia/Kuala_Lumpur",
         dateStyle: "medium",
-        timeStyle: "short",
+        timeStyle: "medium",
       }).format(new Date(syncedAt))
     : "Not synced yet";
 
@@ -170,12 +148,12 @@ export function NotificationPreferences() {
             <span className="grid size-[20px] place-items-center">
               <PortalIcon name="accept" size={14} />
             </span>
-            <strong className="text-[12px]">
-              Notification preferences updated successfully
-            </strong>
-            <span className="hidden text-[10px] text-[#67757b] sm:inline">
-              (Saved today&nbsp; at&nbsp; 09:15 MYT)
-            </span>
+            <div className="flex flex-col gap-1 sm:flex-row sm:flex-wrap sm:items-baseline sm:gap-2">
+              <strong className="text-[12px]">Notification preferences updated successfully</strong>
+              <time dateTime={syncedAt ?? undefined} className="text-[11px] text-[#52636a]">
+                Last updated {formattedSyncedAt} MYT
+              </time>
+            </div>
             <button
               type="button"
               onClick={() => setShowSuccess(false)}
@@ -196,7 +174,7 @@ export function NotificationPreferences() {
           </p>
         </div>
 
-        <div className="w-full space-y-4">
+        <fieldset disabled={!syncedAt || saving} className="w-full min-w-0 space-y-4">
           <section className="rounded-md border border-[#e7ecef] bg-white px-4 py-3.5 shadow-[0_1px_2px_#e4eaed]">
             <div className="flex items-start gap-2.5">
               <span className="grid size-[27px] shrink-0 place-items-center rounded-sm bg-[#f1f5f7] text-[#087b84]">
@@ -280,16 +258,16 @@ export function NotificationPreferences() {
                 description="Let users connect through Telegram when reporting an issue"
               >
                 <Toggle
-                  checked={telegramLinkEnabled}
+                  checked={preferences.telegramEnabled}
                   label="Enable Telegram link"
-                  onChange={toggleTelegramLink}
+                  onChange={() => toggle("telegramEnabled")}
                 />
               </PreferenceRow>
             </div>
           </section>
 
           <div className="flex flex-col-reverse items-start justify-between gap-3 pt-2 text-[11px] text-[#60747c] sm:flex-row sm:items-center">
-            <span>Last synced: {formattedSyncedAt} MYT</span>
+            <span>{syncedAt ? `Last updated ${formattedSyncedAt} MYT` : "Not synced yet"}</span>
             <div className="flex items-center gap-2">
               <button
                 type="button"
@@ -308,7 +286,7 @@ export function NotificationPreferences() {
               </button>
             </div>
           </div>
-        </div>
+        </fieldset>
       </div>
     </div>
   );

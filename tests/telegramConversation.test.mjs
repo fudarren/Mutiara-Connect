@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { complaintTypes, findNearby, formatDistance } from "../lib/reporting.ts";
 import { feedbackCategories } from "../lib/feedback.ts";
-import { createConversation } from "../telegram-bot/conversation.mjs";
+import { createConversation } from "../lib/telegram-bot/conversation.mjs";
 
 function setup(overrides = {}) {
   const sent = [];

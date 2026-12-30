@@ -1,0 +1,122 @@
+.login-page {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+  padding: 48px 6vw;
+  background: #f5f7f9;
+  color: #18294d;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+.login-panel {
+  width: min(100%, 1180px);
+  padding: 24px 5% 5%;
+}
+
+.login-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 18px;
+  font-weight: 750;
+  letter-spacing: -.035em;
+}
+
+.login-brand img { mix-blend-mode: multiply; }
+
+.login-content {
+  display: grid;
+  grid-template-columns: 54% 37%;
+  gap: 7%;
+  align-items: center;
+  margin-top: clamp(24px, 4vw, 54px);
+}
+
+.login-hero p {
+  position: relative;
+  z-index: 1;
+  margin-left: 4%;
+  font-size: clamp(32px, 4vw, 54px);
+  font-weight: 750;
+  font-style: italic;
+  letter-spacing: -.05em;
+  line-height: 1.06;
+  color: #18294d;
+}
+
+.login-hero p span {
+  color: #2959eb;
+}
+
+.login-hero img {
+  width: 106%;
+  max-width: none;
+  margin: 1% 0 0 -3%;
+}
+
+.login-account h1 {
+  font-size: 34px;
+  line-height: 1.2;
+  font-weight: 750;
+  letter-spacing: -.04em;
+}
+
+.login-input, .login-submit, .login-guest {
+  width: 100%;
+  min-width: 0;
+  border-radius: 9px;
+  height: 48px;
+  transition: background-color .15s, box-shadow .15s;
+}
+
+.login-input {
+  padding: 0 14px;
+  background: #e1e8fc;
+  border: 1px solid #cbd6f3;
+  font-weight: 400;
+  font-size: 16px;
+}
+
+.login-input:focus {
+  outline: 2px solid #315bf3;
+  background: white;
+}
+
+.login-submit, .login-guest {
+  display: grid;
+  place-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.login-submit {
+  margin-top: 6px;
+  color: white;
+  background: #2e58ed;
+  box-shadow: 0 7px 16px -5px #2e58ed80;
+}
+
+.login-submit:hover { background: #2046cc; }
+.login-submit:disabled { opacity: .65; cursor: wait; }
+
+.login-guest {
+  margin-top: 16px;
+  border: 1px solid #c5d1f1;
+  color: #2248be;
+}
+
+.login-guest:hover { background: white; }
+
+@media (max-width: 759px) {
+  .login-page { padding: 28px 20px; }
+  .login-panel { max-width: 460px; padding: 14px 6% 26px; }
+  .login-brand { justify-content: center; }
+  .login-brand img { width: 44px; }
+  .login-content { display: block; margin-top: 6px; }
+  .login-hero p { display: none; }
+  .login-hero img { width: min(100%, 31svh, 300px); margin: 0 auto 14px; }
+  .login-account h1 { font-size: 28px; }
+  .login-account form { margin-top: 20px; gap: 15px; }
+}
