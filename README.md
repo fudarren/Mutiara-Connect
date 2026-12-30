@@ -6,7 +6,7 @@
 
 Mutiara Connect is a community portal for the **Penang LRT Mutiara Line**. Residents can check where construction affects their journey, follow road diversions and report issues to the project team.
 
-The website and optional Telegram webhook share one Next.js deployment on Vercel.
+**[Open the portal](https://mutiara-connect.vercel.app/)** · [Explore the construction map](https://mutiara-connect.vercel.app/projects) · [Open @MutiaraConnectBot](https://t.me/MutiaraConnectBot)
 
 [Getting started](#getting-started) · [Testing](#testing) · [Telegram bot](#telegram-bot) · [Vercel deployment](#vercel-deployment) · [Repository structure](#repository-structure)
 
@@ -22,7 +22,7 @@ The website and optional Telegram webhook share one Next.js deployment on Vercel
 
 Publishing a mapped construction entry that has not ended creates a web notification linked to the project. Residents receive routine or urgent alerts according to their preferences. The alert expires after the final day of work in Malaysia time. Editing or republishing the entry while the alert is active does not create a duplicate.
 
-Announcements appear in the public feed until they expire. Signed-in users can mark them as read. Complaint assignment does not send an alert. The optional Telegram bot supports reporting and tracking only.
+Announcements appear in the public feed until they expire. Signed-in users can mark them as read. Complaint assignment does not send an alert. Telegram users can check report status on demand. Automatic alerts are available in the web portal only.
 
 ## Technology
 
@@ -31,7 +31,7 @@ Announcements appear in the public feed until they expire. Signed-in users can m
 | Web application | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 |
 | Maps and visualisation | Leaflet, Three.js |
 | Data and authentication | Supabase Auth, PostgreSQL, Supabase Storage |
-| Telegram integration | Node.js, Telegram Bot API |
+| Hosting and messaging | Vercel, Node.js, Telegram Bot API |
 | Testing and quality | Node.js test runner, PGlite, ESLint |
 
 ## Getting started
@@ -50,7 +50,7 @@ npm ci
 
 1. For a **new project**, run the SQL files in [supabase/migrations](supabase/migrations) in ascending filename order. Start with the [base schema](supabase/migrations/20261212000000_mutiara_connect_schema.sql) before creating Auth users.
 2. Enable email and password registration in Supabase Auth. Keep **Confirm email** enabled for email verification.
-3. For local development, set the Auth Site URL to `http://localhost:3000` and allow `http://localhost:3000/login` as a [redirect URL](https://supabase.com/docs/guides/auth/redirect-urls).
+3. For a dedicated development project, set the Auth Site URL to `http://localhost:3000`. For shared projects, keep the production Site URL. Add `http://localhost:3000/login` to the allowed [redirect URLs](https://supabase.com/docs/guides/auth/redirect-urls).
 
 > [!IMPORTANT]
 > For an existing database, check its migration history and apply only missing changes. If the base schema was installed manually, confirm that it matches version `20261212000000` and reconcile the migration history before pushing further migrations. Do not rerun the base schema.
@@ -117,15 +117,40 @@ The notification suite uses PGlite with simulated Auth users and the project's d
 
 ## Telegram bot
 
-Residents can enable **Telegram Link** in **Notification Preferences**, save the change and select **Connect Telegram** on the **Report Issue** page. Send the one-time code to the configured bot within 10 minutes.
+### Link a resident account
+
+1. Sign in to the portal and open [Notification Preferences](https://mutiara-connect.vercel.app/notification-preferences).
+2. Turn on **Enable Telegram link** and select **Save Preferences**.
+3. Open [Report Issue](https://mutiara-connect.vercel.app/feedback) and select **Connect Telegram**.
+4. Send the one-time code in a private chat with [@MutiaraConnectBot](https://t.me/MutiaraConnectBot) within 10 minutes.
+
+The preference controls whether the connection card appears. To unlink an account, select **Disconnect** on the card. Reports submitted through either channel appear in the same report history.
 
 | Command | Action |
 | --- | --- |
+| `/start` | Show linking instructions or the main menu. |
 | `/report` | Submit a complaint or feedback with an optional photo. |
 | `/myreports` | Show the five most recent reports. |
 | `/track` | Check a report by reference number. |
 | `/cancel` | Cancel an unfinished report. |
 | `/help` | List available commands. |
+
+### Where Telegram data lives
+
+In the Supabase Table Editor, use the schema selector to switch between `public` and `mutiara_private`. The private tables are for application use and maintenance.
+
+| Table | What it stores |
+| --- | --- |
+| `public.User` | Account connection state in `isTelegramLinked`, plus `telegramChatId` and `telegramUserName`. |
+| `public.NotificationPreference` | The resident's `telegramEnabled` setting for the connection card. |
+| `public.Complaint` | Submitted reports and their current `status`. Filter by `submissionChannel = 'telegram'` to find bot submissions. |
+| `mutiara_private.TelegramSession` | The current step and draft in `session_data`, the last processed update, pending replies and expiry time. |
+| `mutiara_private.TelegramLinkCode` | Short-lived, single-use account linking codes. |
+| `mutiara_private.TelegramBotSecret` | The hash used to verify the bot's database credential. |
+
+Drafts expire after 24 hours of inactivity. Subsequent webhook traffic removes expired rows. Submitting or cancelling a report clears the draft, so a session row can remain with empty `session_data`. Disconnecting the account removes its session. Submitted reports remain in `public.Complaint`.
+
+Web uploads use the private `complaint-photos` bucket. Telegram photos stay on Telegram. The [photo route](app/api/complaints/%5Bid%5D/photo/route.ts) retrieves them for the submitting resident and authorised staff.
 
 ### Set up the Telegram webhook
 
@@ -161,28 +186,31 @@ Apply the [webhook session migration](supabase/migrations/20261230010000_telegra
    npm run telegram:webhook -- status
    ```
 
-   The setup command checks the deployed route, database access and bot identity before registering the webhook. Telegram must be able to reach the HTTPS endpoint without a login or redirect. The worker receives private messages and button presses over a single webhook connection. Re-register after changing the domain or webhook secret.
+   The setup command checks the deployed route, database access and bot identity before registering the webhook. Telegram must be able to reach the HTTPS endpoint without a login or redirect. Re-register after changing the domain or webhook secret.
 
 7. Send `/help`, link a test resident and use `/report` followed by `/cancel` to check the flow without submitting a report.
 
-### Operation and rollback
+### Check delivery and switch to local polling
 
-The webhook stores conversation steps, drafts and unsent replies in a private Supabase table. Sessions expire after 24 hours of inactivity and are cleaned up on subsequent traffic. Disconnecting a resident clears their draft. An interrupted delivery can repeat a reply if Telegram accepted it before the database recorded delivery. The report ID protects against duplicate submissions.
+Telegram maintains the webhook registration. From a configured checkout, run `npm run telegram:webhook -- status` to see the registered URL, pending update count and last reported delivery error. For the live portal, the expected URL is `https://mutiara-connect.vercel.app/api/telegram/webhook`. Send `/help` to verify a reply end to end.
 
-For local polling with the same bot, first run `npm run telegram:webhook -- remove`, then `npm run telegram:bot`. This takes the production bot offline while polling is stopped. Polling uses in-memory drafts. Stop polling and repeat step 6 to restore webhook delivery.
+The webhook saves replies before sending them. A retry can repeat a reply if Telegram received it before the database recorded delivery. The report ID protects against duplicate submissions.
 
-Web uploads are stored in the private `complaint-photos` bucket. Telegram photos remain on Telegram. The web server needs `TELEGRAM_BOT_TOKEN` to display those photos to the submitting resident and authorised staff.
+> [!WARNING]
+> Use a separate bot for local development when possible. Running `npm run telegram:webhook -- remove` disconnects the configured bot from the deployed site. To switch deliberately, remove the webhook, then run `npm run telegram:bot`. Polling keeps drafts in memory. Stop polling and repeat step 6 above to restore webhook delivery.
 
 ## Vercel deployment
 
-Use the [Next.js preset on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) for the web app and its API routes.
+The [live portal](https://mutiara-connect.vercel.app/) and [Telegram webhook](app/api/telegram/webhook/route.ts) share one Next.js deployment. A push or merge to `main` triggers a production build. Supabase migrations are applied separately. Routine code deployments keep the existing webhook registration.
 
-- [ ] Prepare the production Supabase project and apply any pending migrations.
-- [ ] Import the GitHub repository into Vercel using the Next.js preset.
-- [ ] Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) and, for Telegram reporting, the three server-side bot variables.
-- [ ] Deploy the web application. Set the Supabase Auth Site URL to the production origin and allow the production `/login` redirect.
-- [ ] Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
-- [ ] If Telegram reporting is enabled, [register the webhook](#set-up-the-telegram-webhook) on the production domain.
+### Deploy your own instance
+
+1. Prepare a production Supabase project and apply any pending migrations.
+2. Import your GitHub repository using the [Next.js preset on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs).
+3. Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) and, for Telegram reporting, the three server-side bot variables.
+4. Deploy the app. Set the Supabase Auth Site URL to your production origin and allow the production `/login` redirect.
+5. If using Telegram, [register the webhook](#set-up-the-telegram-webhook) on your production domain.
+6. Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
 
 ## Repository structure
 
