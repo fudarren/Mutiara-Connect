@@ -1,35 +1,9 @@
-import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { PGlite } from "@electric-sql/pglite";
+import { testDatabase } from "./testDatabase.mjs";
 
 test("Web notifications", async (t) => {
-  const db = new PGlite();
-  t.after(() => db.close());
-  // Supply the Supabase Auth interface used by the real schema and RLS policies.
-  await db.exec(`
-    CREATE ROLE anon;
-    CREATE ROLE authenticated;
-    CREATE ROLE service_role BYPASSRLS;
-    CREATE SCHEMA auth;
-    GRANT USAGE ON SCHEMA auth TO anon, authenticated, service_role;
-    CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, raw_user_meta_data jsonb);
-    CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $$
-      SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
-    $$;
-  `);
-
-  async function runSql(path) {
-    await db.exec(await readFile(new URL(path, import.meta.url), "utf8"));
-  }
-  const migrations = new URL("../supabase/migrations/", import.meta.url);
-  for (const file of (await readdir(migrations)).sort()) {
-    // Photo policies require Supabase Storage and do not affect notifications.
-    if (file.endsWith(".sql") && file !== "20261227020000_store_complaint_photos.sql") {
-      await runSql(new URL(file, migrations));
-    }
-  }
-
+  const { db, runSql } = await testDatabase(t);
   await t.test("Signup creates a resident and preferences even if metadata requests staff access", async () => {
     await db.exec(`BEGIN;
       INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES

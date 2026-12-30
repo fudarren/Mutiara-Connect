@@ -6,7 +6,7 @@
 
 Mutiara Connect is a community portal for the **Penang LRT Mutiara Line**. Residents can check where construction affects their journey, follow road diversions and report issues to the project team.
 
-**Deployment status** — Vercel deployment is planned. The setup below runs the portal locally.
+The website and optional Telegram webhook share one Next.js deployment on Vercel.
 
 [Getting started](#getting-started) · [Testing](#testing) · [Telegram bot](#telegram-bot) · [Vercel deployment](#vercel-deployment) · [Repository structure](#repository-structure)
 
@@ -109,7 +109,7 @@ Review the generated SQL before running it in the Supabase SQL Editor. The impor
 | `npx tsc --noEmit` | Check TypeScript types. |
 | `npm run test:notifications` | Test resident profile creation, notifications, read receipts and Telegram link preferences in memory. |
 | `node --test tests/constructionValidation.test.mjs` | Check construction input validation. |
-| `node --test tests/telegramConversation.test.mjs` | Check bot conversations without running the bot. |
+| `npm run test:telegram` | Test conversations, permissions, webhook authentication and delivery retries locally. |
 | `npm run build` | Create a production build. |
 | `npm start` | Serve the production build locally. |
 
@@ -127,18 +127,20 @@ Residents can enable **Telegram Link** in **Notification Preferences**, save the
 | `/cancel` | Cancel an unfinished report. |
 | `/help` | List available commands. |
 
-<details>
-<summary>Configure and run a bot for your own installation</summary>
+### Set up the Telegram webhook
+
+Apply the [webhook session migration](supabase/migrations/20261230010000_telegram_webhook_sessions.sql) after the existing Telegram migrations. Skip migrations already applied. No separate worker is required.
 
 1. Set `TELEGRAM_BOT_URL` in [lib/supabase/telegram.ts](lib/supabase/telegram.ts) to your bot's public link.
-2. Add the following private values to `.env.local` alongside the Supabase settings. Use a long, randomly generated database secret.
+2. Add the following private values to `.env.local` alongside the Supabase settings. Get the token from [BotFather](https://t.me/BotFather). Reuse the existing database secret if available. Generate each missing secret separately with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
 
    ```dotenv
    TELEGRAM_BOT_TOKEN=your-bot-token
    TELEGRAM_BOT_DB_SECRET=your-random-secret
+   TELEGRAM_WEBHOOK_SECRET=another-independent-random-secret
    ```
 
-3. Generate the database secret's SHA-256 hash locally.
+3. For a new database secret only, generate its SHA-256 hash locally. Skip steps 3 and 4 if this secret is already registered.
 
    ```bash
    node --env-file=.env.local -e "console.log(require('node:crypto').createHash('sha256').update(process.env.TELEGRAM_BOT_DB_SECRET).digest('hex'))"
@@ -151,22 +153,36 @@ Residents can enable **Telegram Link** in **Notification Preferences**, save the
    VALUES ('your-sha256-hex-hash');
    ```
 
-5. Run `npm run telegram:bot` in a separate terminal. Keep one instance running per bot token. Restarting the worker clears unfinished reports.
+5. Add all three private variables to Vercel's **Production** environment. Use the same values as the local file, including the original database secret. Deploy the app with the new route. Never prefix bot secrets with `NEXT_PUBLIC_`.
+6. Stop any polling process. From the repository root, replace the example origin with your stable production URL and run these commands once.
+
+   ```bash
+   npm run telegram:webhook -- set https://your-site.vercel.app
+   npm run telegram:webhook -- status
+   ```
+
+   The setup command checks the deployed route, database access and bot identity before registering the webhook. Telegram must be able to reach the HTTPS endpoint without a login or redirect. The worker receives private messages and button presses over a single webhook connection. Re-register after changing the domain or webhook secret.
+
+7. Send `/help`, link a test resident and use `/report` followed by `/cancel` to check the flow without submitting a report.
+
+### Operation and rollback
+
+The webhook stores conversation steps, drafts and unsent replies in a private Supabase table. Sessions expire after 24 hours of inactivity and are cleaned up on subsequent traffic. Disconnecting a resident clears their draft. An interrupted delivery can repeat a reply if Telegram accepted it before the database recorded delivery. The report ID protects against duplicate submissions.
+
+For local polling with the same bot, first run `npm run telegram:webhook -- remove`, then `npm run telegram:bot`. This takes the production bot offline while polling is stopped. Polling uses in-memory drafts. Stop polling and repeat step 6 to restore webhook delivery.
 
 Web uploads are stored in the private `complaint-photos` bucket. Telegram photos remain on Telegram. The web server needs `TELEGRAM_BOT_TOKEN` to display those photos to the submitting resident and authorised staff.
 
-</details>
-
 ## Vercel deployment
 
-The web application is intended for [Next.js hosting on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs). The Telegram bot runs as a separate long-lived process.
+Use the [Next.js preset on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs) for the web app and its API routes.
 
 - [ ] Prepare the production Supabase project and apply any pending migrations.
 - [ ] Import the GitHub repository into Vercel using the Next.js preset.
-- [ ] Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) for the target environment. Add `TELEGRAM_BOT_TOKEN` only if the web app needs to display Telegram photos.
+- [ ] Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) and, for Telegram reporting, the three server-side bot variables.
 - [ ] Deploy the web application. Set the Supabase Auth Site URL to the production origin and allow the production `/login` redirect.
 - [ ] Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
-- [ ] If Telegram reporting is enabled, host the polling worker separately with its own environment configuration.
+- [ ] If Telegram reporting is enabled, [register the webhook](#set-up-the-telegram-webhook) on the production domain.
 
 ## Repository structure
 
@@ -175,7 +191,7 @@ app/                  Pages, layouts and API routes
 components/           Shared UI and feature components
 lib/                  Session handling, business logic and data access
   supabase/           Supabase clients and queries
-  telegram-bot/       Polling worker and conversation flow
+  telegram-bot/       Webhook, conversation flow and optional local polling
 public/               Images, icons and static assets
 styles/               Shared, sign-in and staff stylesheets
 supabase/

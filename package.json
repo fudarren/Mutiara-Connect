@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint",
     "test:notifications": "node --test tests/notifications.test.mjs",
+    "test:telegram": "node --test tests/telegramConversation.test.mjs tests/telegramWebhook.test.mjs",
+    "telegram:webhook": "node --env-file=.env.local lib/telegram-bot/setup.mjs",
     "telegram:bot": "node --env-file=.env.local lib/telegram-bot/bot.mjs"
   },
   "dependencies": {
