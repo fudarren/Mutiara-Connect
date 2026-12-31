@@ -2,7 +2,7 @@ import { type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/proxy";
 
 export async function proxy(request: NextRequest) {
-  if (request.nextUrl.pathname === "/api/telegram/webhook") return;
+  if (["/api/telegram/webhook", "/api/notifications/dispatch", "/sw.js", "/manifest.webmanifest"].includes(request.nextUrl.pathname)) return;
   return await updateSession(request);
 }
 

@@ -90,7 +90,7 @@ export function NotificationCenter() {
   const urgentNotification =
     notifications.find(
       (notification) => notification.type === "URGENT ALERT",
-    ) ?? notifications[0];
+    );
   const hasNoNotifications = !isLoading && notifications.length === 0;
 
   return (
@@ -108,10 +108,7 @@ export function NotificationCenter() {
               </span>
             </h1>
             <p className="mt-1 text-[14px] leading-[21px] text-[#5d686c]">
-              Stay updated on alerts, environmental advisories, and community
-              announcements
-              <br className="hidden sm:block" /> regarding the Mutiara LRT line
-              construction.
+              Follow construction, announcements and the status of your reports.
             </p>
           </div>
           <button type="button" onClick={markAllRead} disabled={!canMarkRead || unreadIds.size === 0} className="rounded bg-[#e8edf1] px-3 py-2 text-[11px] font-semibold text-[#25363d]">
@@ -402,8 +399,7 @@ export function NotificationCenter() {
           <div className="flex min-h-[60px] items-center gap-2.5 rounded-md border border-[#e7ecef] bg-white px-3.5 py-2.5 text-[#5d696d]">
           <PortalIcon name="problem" size={16} />
           <p className="flex-1 text-xs leading-[15px]">
-            Open a notification to view its construction details, dates and working hours.
-            <br className="hidden sm:block" /> Updates reviewed as of 15 Nov 2026 (MYT).
+            Open an alert to view the project, read the announcement or check your reports.
           </p>
           <small className="hidden font-mono text-[10px] text-[#7c878b] sm:block">
             Showing {shownNotifications.length ? 1 : 0} to {shownNotifications.length} of {matchingNotifications.length}<br />

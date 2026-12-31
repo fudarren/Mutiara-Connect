@@ -10,6 +10,7 @@
     "test:notifications": "node --test tests/notifications.test.mjs",
     "test:telegram": "node --test tests/telegramConversation.test.mjs tests/telegramWebhook.test.mjs",
     "telegram:webhook": "node --env-file=.env.local lib/telegram-bot/setup.mjs",
+    "notifications:worker": "node --env-file-if-exists=.env.local lib/notificationWorker.mjs",
     "telegram:bot": "node --env-file=.env.local lib/telegram-bot/bot.mjs"
   },
   "dependencies": {
@@ -20,7 +21,8 @@
     "react": "19.3.0",
     "react-dom": "19.3.0",
     "sweetalert2": "^11.26.25",
-    "three": "^0.188.0"
+    "three": "^0.188.0",
+    "web-push": "^4.0.0"
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.4",

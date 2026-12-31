@@ -1,9 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { deliverAlert, processAlerts } from "../lib/alertDelivery.mjs";
 import { testDatabase } from "./testDatabase.mjs";
 
 test("Web notifications", async (t) => {
   const { db, runSql } = await testDatabase(t);
+  await t.test("Eight events, privacy, delivery defaults, revocation and retries", () => runSql("liveNotifications.sql"));
   await t.test("Signup creates a resident and preferences even if metadata requests staff access", async () => {
     await db.exec(`BEGIN;
       INSERT INTO auth.users (id, email, raw_user_meta_data) VALUES
@@ -48,4 +50,48 @@ test("Web notifications", async (t) => {
       await db.exec("ROLLBACK");
     }
   });
+});
+
+const alert = {
+  notice: "example", event: "urgent", title: "Road closure", message: "Test road",
+  href: "/projects/example", endpoint: "https://fcm.googleapis.com/test", keys: {},
+};
+
+test("Queue sends an urgent Web Push and Telegram link, then acknowledges each job", async () => {
+  const results = [];
+  const client = {
+    origin: "https://portal.example.test",
+    rpc: async (name, args) => {
+      if (name === "claim_alerts") return [
+        { ...alert, id: "push", attempt: 1 },
+        { ...alert, id: "telegram", attempt: 1, chat: "123" },
+      ];
+      results.push([args.p_id, args.p_result]);
+    },
+    push: async (subscription, payload, options) => {
+      assert.equal(subscription.endpoint, alert.endpoint);
+      assert.equal(JSON.parse(payload).urgent, true);
+      assert.equal(options.urgency, "high");
+    },
+    telegram: async (method, message) => {
+      assert.equal(method, "sendMessage");
+      assert.equal(message.chat_id, "123");
+      assert.ok(message.text.endsWith(client.origin + alert.href));
+    },
+  };
+  assert.equal(await processAlerts(client), 2);
+  assert.deepEqual(results.sort(), [["push", "sent"], ["telegram", "sent"]]);
+});
+
+test("Push protects private references, rejects untrusted endpoints and classifies failures", async () => {
+  const report = { ...alert, event: "resolved", href: "/feedback#your-reports", message: "CMP-private" };
+  let body;
+  const push = async (_, payload) => { body = JSON.parse(payload).body; };
+  assert.equal(await deliverAlert({ ...alert, endpoint: "https://fcm.googleapis.com.invalid/test" }, { push }), "failed");
+  assert.equal(body, undefined);
+  assert.equal(await deliverAlert(report, { push }), "sent");
+  assert.ok(!body.includes("CMP-private"));
+  for (const [statusCode, expected] of [[410,"gone"],[429,"retry"],[503,"retry"],[400,"failed"]]) {
+    assert.equal(await deliverAlert(alert, { push: async () => { throw { statusCode }; } }), expected);
+  }
 });

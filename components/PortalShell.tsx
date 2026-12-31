@@ -3,13 +3,16 @@
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { SIGN_IN_REQUIRED_PATHS, useHydrated, useUserSession } from "@/lib/session";
+import { LiveNotifications } from "./notification/LiveNotifications";
 import { PortalFooter } from "./PortalFooter";
 import { InformationBar, PortalHeader } from "./PortalHeader";
 import { Suspense, useEffect } from "react";
 import { MobileSidebar, Sidebar, SidebarView } from "./Sidebar";
 
 function PublicPortalShell({ children }: { children: React.ReactNode }) {
+  const { user } = useUserSession();
   return (
+    <LiveNotifications key={user?.id ?? "guest"} userId={user?.id ?? null}>
     <div className="flex min-h-screen flex-col">
       <PortalHeader />
       <Suspense fallback={null}>
@@ -26,6 +29,7 @@ function PublicPortalShell({ children }: { children: React.ReactNode }) {
       </div>
       <PortalFooter />
     </div>
+    </LiveNotifications>
   );
 }
 

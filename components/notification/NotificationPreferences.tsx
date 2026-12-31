@@ -6,7 +6,23 @@ import { createClient } from "@/lib/supabase/client";
 import { readNotificationPreferences } from "@/lib/notificationPreferences";
 import { useUserSession } from "@/lib/session";
 
+import { TelegramConnectCard } from "@/components/feedback/TelegramConnectCard";
+import { PushDevice } from "./PushDevice";
+
+const events = [
+  ["urgent", "Urgent closures and alerts"],
+  ["published", "New construction"],
+  ["schedule", "Schedule changes"],
+  ["completed", "Construction completed"],
+  ["status", "Complaint status changes"],
+  ["resolved", "Complaint resolved"],
+  ["announcement", "General announcements"],
+] as const;
+
 type Preferences = {
+  pushEvents: string[];
+  telegramEvents: string[];
+  telegramAlerts: boolean;
   telegramEnabled: boolean;
   receiveUrgentAlerts: boolean;
   receiveUpdateNotifications: boolean;
@@ -15,6 +31,9 @@ type Preferences = {
 };
 
 const initialPreferences: Preferences = {
+  telegramAlerts: false,
+  pushEvents: ["urgent", "published", "status", "resolved"],
+  telegramEvents: ["urgent", "status", "resolved"],
   telegramEnabled: false,
   receiveUrgentAlerts: true,
   receiveUpdateNotifications: true,
@@ -72,6 +91,9 @@ function AccountPreferences({ userId }: { userId: string }) {
       }
       if (data) {
         setPreferences({
+          telegramAlerts: data.telegramAlerts,
+          pushEvents: data.pushEvents,
+          telegramEvents: data.telegramEvents,
           telegramEnabled: data.telegramEnabled,
           receiveUrgentAlerts: data.receiveUrgentAlerts,
           receiveUpdateNotifications: data.receiveUpdateNotifications,
@@ -101,7 +123,7 @@ function AccountPreferences({ userId }: { userId: string }) {
     };
   }, [showSuccess, syncedAt]);
 
-  const toggle = (key: keyof Preferences) => {
+  const toggle = (key: Exclude<keyof Preferences, "pushEvents" | "telegramEvents">) => {
     setPreferences((current) => ({ ...current, [key]: !current[key] }));
   };
 
@@ -207,7 +229,7 @@ function AccountPreferences({ userId }: { userId: string }) {
               </PreferenceRow>
               <PreferenceRow
                 title="General Updates"
-                description="Progress reports and station construction logs"
+                description="Construction and announcements. Your own reports always appear in the portal."
               >
                 <Toggle
                   checked={preferences.receiveUpdateNotifications}
@@ -218,6 +240,40 @@ function AccountPreferences({ userId }: { userId: string }) {
             </div>
           </section>
 
+          <section className="rounded-md border border-[#e7ecef] bg-white p-4">
+            <h2 className="text-base font-bold">Alerts outside the portal</h2>
+            <p className="mt-1 text-xs text-[#46616b]">Choose which updates to receive, then save your preferences. Report submissions are confirmed in the portal only.</p>
+            <PushDevice userId={userId} />
+            <div className="my-5 space-y-3">
+              <PreferenceRow title="Telegram alerts" description="Link your account and turn on alerts to receive messages from the bot.">
+                <Toggle checked={preferences.telegramAlerts} label="Telegram alerts" onChange={() => toggle("telegramAlerts")} />
+              </PreferenceRow>
+              <TelegramConnectCard userId={userId} />
+            </div>
+            <table className="w-full text-left text-xs">
+              <thead><tr className="bg-[#f1f7f8]">
+                <th className="p-2">Event</th><th className="w-20 text-center">Web Push</th><th className="w-20 text-center">Telegram</th>
+              </tr></thead>
+              <tbody>{events.map(([event, label]) => (
+                <tr key={event} className="border-b border-[#e7ecef]">
+                  <th scope="row" className="px-2 py-3 font-medium">{label}</th>
+                  {(["pushEvents", "telegramEvents"] as const).map((channel) => (
+                    <td key={channel} className="text-center">
+                      <Toggle label={label + (channel === "pushEvents" ? " via Web Push" : " via Telegram")}
+                        checked={preferences[channel].includes(event)}
+                        onChange={() => setPreferences((current) => ({
+                          ...current,
+                          [channel]: current[channel].includes(event)
+                            ? current[channel].filter((value) => value !== event)
+                            : [...current[channel], event],
+                        }))} />
+                    </td>
+                  ))}
+                </tr>
+              ))}</tbody>
+            </table>
+          </section>
+
           <section className="flex items-center gap-2.5 rounded-md border border-[#e7ecef] bg-white px-4 py-3.5 shadow-[0_1px_2px_#e4eaed]">
             <span className="grid size-[28px] shrink-0 place-items-center bg-[#f1f4f6]">
               <PortalIcon name="moon" size={17} />
@@ -225,7 +281,7 @@ function AccountPreferences({ userId }: { userId: string }) {
             <div className="min-w-0 flex-1">
               <h2 className="text-[16px] font-bold">Quiet Hours</h2>
               <p className="text-[12px] text-[#46616b]">
-                Pause non-urgent notices during night hours
+                Hold non-urgent Web Push and Telegram alerts until 7 am MYT. In-app alerts stay live.
               </p>
             </div>
             <span className="hidden bg-[#edf0f2] px-2.5 py-1.5 font-mono text-[10px] font-bold text-[#34484f] sm:inline">
