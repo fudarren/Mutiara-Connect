@@ -4,50 +4,62 @@
 
 # Mutiara Connect
 
-Mutiara Connect is a community portal for the **Penang LRT Mutiara Line**. Residents can check where construction affects their journey, follow road diversions and report issues to the project team.
+Mutiara Connect helps residents follow construction along the **Penang LRT Mutiara Line**, plan around road closures and report issues to the project team.
 
-**[Open the portal](https://mutiara-connect.vercel.app/)** · [Explore the construction map](https://mutiara-connect.vercel.app/projects) · [Open @MutiaraConnectBot](https://t.me/MutiaraConnectBot)
+**[Open Mutiara Connect](https://mutiara-connect.vercel.app/)** · [Construction map](https://mutiara-connect.vercel.app/projects) · [Latest news](https://mutiara-connect.vercel.app/news) · [Telegram bot](https://t.me/MutiaraConnectBot)
 
-[Getting started](#getting-started) · [Testing](#testing) · [Telegram bot](#telegram-bot) · [Vercel deployment](#vercel-deployment) · [Repository structure](#repository-structure)
+The public portal runs in your browser. You can explore the map, read news and view public notices without an account or installation.
+
+[Features](#features) · [Notifications](#notifications) · [Telegram bot](#telegram-bot) · [Local development](#local-development) · [Testing](#testing) · [Repository structure](#repository-structure)
 
 ## Features
 
-| Who | What they can do |
+| Access | What you can do |
 | --- | --- |
-| Guests | Explore the interactive construction map, view project details, read news and browse public announcements. |
-| Residents | Submit complaints or feedback with an optional photo, track reports by reference number, review report history and manage web alerts. |
-| Staff | Review and assign reports, update their status, publish or archive construction updates and post announcements. |
+| Guest | Explore the [construction map](https://mutiara-connect.vercel.app/projects), check affected roads and working hours, and read [public notices](https://mutiara-connect.vercel.app/notification). |
+| Resident | [Submit and track reports](https://mutiara-connect.vercel.app/feedback), attach a photo, review your report history and [manage alerts](https://mutiara-connect.vercel.app/notification-preferences). |
+| Authorised staff | Use the [staff dashboard](https://mutiara-connect.vercel.app/admin) to assign reports, update their status, manage construction projects and publish announcements. |
 
-### How notifications work
+[Create a resident account](https://mutiara-connect.vercel.app/register) or [sign in](https://mutiara-connect.vercel.app/login) to report an issue. Keep the reference number to track progress on the portal or through Telegram. Staff access requires a separately provisioned account.
 
-The portal loads existing notifications silently, then listens for changes through Supabase Realtime. It refreshes on focus and every 30 seconds while visible. Urgent alerts stay until dismissed or read. Other pop-ups last five seconds. Dismissing a pop-up keeps it unread.
+## Notifications
 
-| Event | Pop-up | Push default | Telegram default |
+Open the bell to preview the three most recent unread notifications. The [Notifications page](https://mutiara-connect.vercel.app/notification) lets you search, filter, mark items as read and remove individual notices. You can undo a removal for six seconds. Signed-in users’ removals sync across devices. Guest removals stay in the current browser.
+
+Urgent pop-ups stay visible until you dismiss them or read the notice. Other pop-ups close after five seconds. Closing a pop-up leaves the notice unread.
+
+In [Notification Preferences](https://mutiara-connect.vercel.app/notification-preferences), enable **Web Push** on each device or [link Telegram](#telegram-bot). Choose the events you want and select **Save Preferences**. The defaults below apply once you enable each channel.
+
+| Event | In-app pop-up | Web Push | Telegram |
 | --- | --- | --- | --- |
-| Urgent publication or escalation | Red, persistent | On | On |
-| Published construction | Blue | On | Off |
-| Start date, end date or working hours changed | Blue | Off | Off |
-| Construction marked Completed | Green | Off | Off |
-| Report submitted | Green | Unavailable | Unavailable |
-| Report status changed | Blue | On | On |
-| Report resolved | Green | On | On |
-| General announcement | Blue | Off | Off |
+| Urgent alert | Persistent | On | On |
+| New construction | 5 seconds | On | Off |
+| Schedule change | 5 seconds | Off | Off |
+| Construction completed | 5 seconds | Off | Off |
+| Report submitted | 5 seconds | Unavailable | Unavailable |
+| Report status changed | 5 seconds | On | On |
+| Report resolved | 5 seconds | On | On |
+| General announcement | 5 seconds | Off | Off |
 
-Staff mark disruptions urgent using the urgent flag or announcement severity. A normal road closure uses the regular publication rules. Changes to a published site's schedule are routine unless the same edit escalates it to urgent. Completion is triggered by the status change, including after the end date. Submission and status alerts go only to the report owner. Assigning a staff member alone does not send an alert.
+Only the report owner receives report notifications. **Quiet Hours** holds routine Web Push and Telegram alerts from 10 pm to 7 am Malaysia time. Urgent alerts and in-app notifications remain active.
 
-External channels require opt-in. In **Notification Preferences**, enable Web Push on each device or link a private Telegram chat and enable Telegram alerts. Save event choices separately. The reporting-link setting only controls the card on the feedback page. Quiet hours defer routine external messages from 10 pm until 7 am Malaysia time. In-app notices and urgent alerts remain immediate. Signing out unsubscribes the current browser.
+## Telegram bot
 
-### Activate live notifications
+1. Sign in and open [Notification Preferences](https://mutiara-connect.vercel.app/notification-preferences).
+2. Under **Telegram Link**, select **Connect Telegram**.
+3. Open [@MutiaraConnectBot](https://t.me/MutiaraConnectBot), press **Start** and send the one-time code in a private chat within 10 minutes.
+4. Return to the portal and select **Check connection** if needed. To receive messages about selected events, turn on **Telegram alerts** and select **Save Preferences**.
 
-1. Apply [the live notifications migration](supabase/migrations/20261231000000_live_notifications.sql) after the previous migrations **before deploying this client**. Check that Supabase Realtime includes `Notification` and `UserNotification`. The migration adds both when the publication exists.
-2. Complete the Telegram database secret and bot token setup below. The delivery worker uses the same server credential and publishable Supabase key as the bot. It can run alongside the webhook.
-3. Set `APP_URL` to the public HTTPS origin, e.g. `https://mutiara-connect.vercel.app`. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` to a matching, stable Web Push key pair. Generate a pair only for a new environment with `npx --no-install web-push generate-vapid-keys`. Keep the private key on the server. Set the public key before building the web client. Changing keys requires resubscribing devices.
-4. Choose one delivery method.
-   - **Hosted** — Set a random server-only `CRON_SECRET` in Vercel and deploy with the variables above. Enable Supabase Cron and pg_net. In Supabase Vault, create `notification_url` with the full HTTPS URL ending in `/api/notifications/dispatch` and `notification_secret` with the same raw value as `CRON_SECRET`. Run [schedule-alerts.sql](supabase/scripts/schedule-alerts.sql) in the SQL editor. It checks for pending jobs every ten seconds. To stop, run `select cron.unschedule('dispatch-mutiara-alerts');`.
-   - **Local or dedicated worker** — Run `npm run notifications:worker` alongside the app. It checks the queue every five seconds. Add `-- --once` to process one batch. This sends real messages to opted-in recipients in the configured database.
-5. Test with a separate resident and staff account in a staging project. Use HTTPS or localhost and allow browser notifications. On iPhone, install the site on the Home Screen first. Publish a test urgent notice, then change a test report's status. Verify the notification centre, browser, linked chat and absence of the private report on another resident's account.
+Reports submitted through Telegram and the portal share the same history. **Show reporting link** controls the shortcut on the report page. You can unlink your account with **Disconnect**.
 
-The private job queue retries transient failures up to five attempts. A sent job means the external service accepted the message. A worker interruption after sending and before recording success can cause a duplicate. Inspect totals with `select state, count(*) from mutiara_private.notification_job group by state;`.
+| Command | Action |
+| --- | --- |
+| `/start` | Show linking instructions or the main menu. |
+| `/report` | Submit a complaint or feedback with an optional photo. |
+| `/myreports` | Show the five most recent reports. |
+| `/track` | Check a report by reference number. |
+| `/cancel` | Cancel an unfinished report. |
+| `/help` | List available commands. |
 
 ## Technology
 
@@ -56,12 +68,13 @@ The private job queue retries transient failures up to five attempts. A sent job
 | Web application | Next.js 16 App Router, React 19, TypeScript, Tailwind CSS 4 |
 | Maps and visualisation | Leaflet, Three.js |
 | Data and authentication | Supabase Auth, PostgreSQL, Supabase Storage |
-| Hosting and messaging | Vercel, Node.js, Telegram Bot API |
+| Notifications | Supabase Realtime, Supabase Cron, Web Push, Telegram Bot API |
+| Hosting and runtime | Vercel, Node.js |
 | Testing and quality | Node.js test runner, PGlite, ESLint |
 
-## Getting started
+## Local development
 
-Use **Node.js 24**, npm and a Supabase project with Auth, PostgreSQL and Storage. The Telegram bot is optional.
+These instructions are for contributors running a local copy. Use **Node.js 24**, npm and a development Supabase project with Auth, PostgreSQL and Storage.
 
 ### 1. Clone the repository
 
@@ -97,21 +110,7 @@ Keep `.env.local` out of Git. Values prefixed with `NEXT_PUBLIC_` are available 
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Choose **Continue as guest** to browse, or [create a resident account](http://localhost:3000/register). If email confirmation is enabled, follow the link in your inbox to finish registration.
-
-The signup trigger creates a resident profile and notification preferences. Staff access requires a separately provisioned staff account. Both roles use the [same sign-in page](http://localhost:3000/login).
-
-### 5. Explore the portal
-
-| Area | Routes |
-| --- | --- |
-| Home and project information | `/`, `/about` |
-| Construction map and details | `/projects`, `/projects/[id]` |
-| News and articles | `/news`, `/news/[id]` |
-| Registration and sign-in | `/register`, `/login` |
-| Report submission and tracking | `/feedback` |
-| Web alerts and settings | `/notification`, `/notification-preferences` |
-| Staff dashboard | `/admin`, `/admin/complaints`, `/admin/updates`, `/admin/announcements` |
+Open [the local portal](http://localhost:3000) to browse as a guest or register a test resident. If email confirmation is enabled, follow the link in your inbox to finish registration.
 
 <details>
 <summary>Optional import of construction notices</summary>
@@ -132,7 +131,7 @@ Review the generated SQL before running it in the Supabase SQL Editor. The impor
 | --- | --- |
 | `npm run lint` | Check the code with ESLint. |
 | `npx tsc --noEmit` | Check TypeScript types. |
-| `npm run test:notifications` | Test resident profile creation, notifications, read receipts and Telegram link preferences in memory. |
+| `npm run test:notifications` | Test notification delivery, read receipts, removal, undo and account isolation in memory. |
 | `node --test tests/constructionValidation.test.mjs` | Check construction input validation. |
 | `npm run test:telegram` | Test conversations, permissions, webhook authentication and delivery retries locally. |
 | `npm run build` | Create a production build. |
@@ -140,25 +139,24 @@ Review the generated SQL before running it in the Supabase SQL Editor. The impor
 
 The notification suite uses PGlite with simulated Auth users and the project's database triggers and policies. It needs no Supabase credentials. Run standalone [SQL permission tests](tests) only against a disposable database with the required migrations.
 
-## Telegram bot
+## Deployment
 
-### Link a resident account
+The public portal and Telegram webhook share a Vercel deployment. Supabase migrations are managed separately.
 
-1. Sign in to the portal and open [Notification Preferences](https://mutiara-connect.vercel.app/notification-preferences).
-2. Turn on **Enable Telegram link** and select **Save Preferences**.
-3. Open [Report Issue](https://mutiara-connect.vercel.app/feedback) and select **Connect Telegram**.
-4. Send the one-time code in a private chat with [@MutiaraConnectBot](https://t.me/MutiaraConnectBot) within 10 minutes.
+<details>
+<summary>Deploy a separate instance on Vercel</summary>
 
-The preference controls whether the connection card appears. To unlink an account, select **Disconnect** on the card. Reports submitted through either channel appear in the same report history.
+1. Prepare a production Supabase project and apply any pending migrations.
+2. Import your GitHub repository using the [Next.js preset on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs).
+3. Set both public Supabase [environment variables](https://vercel.com/docs/environment-variables) for each environment you build, including Preview.
+4. Deploy the app. Set the Supabase Auth Site URL to your production origin and allow the production `/login` redirect.
+5. If using Telegram, follow the webhook instructions below on your production domain.
+6. Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
 
-| Command | Action |
-| --- | --- |
-| `/start` | Show linking instructions or the main menu. |
-| `/report` | Submit a complaint or feedback with an optional photo. |
-| `/myreports` | Show the five most recent reports. |
-| `/track` | Check a report by reference number. |
-| `/cancel` | Cancel an unfinished report. |
-| `/help` | List available commands. |
+</details>
+
+<details>
+<summary>Configure a separate Telegram bot and webhook</summary>
 
 ### Where Telegram data lives
 
@@ -167,7 +165,7 @@ In the Supabase Table Editor, use the schema selector to switch between `public`
 | Table | What it stores |
 | --- | --- |
 | `public.User` | Account connection state in `isTelegramLinked`, plus `telegramChatId` and `telegramUserName`. |
-| `public.NotificationPreference` | The resident's `telegramEnabled` setting for the connection card. |
+| `public.NotificationPreference` | Reporting shortcut visibility, Telegram alert preferences and selected events. |
 | `public.Complaint` | Submitted reports and their current `status`. Filter by `submissionChannel = 'telegram'` to find bot submissions. |
 | `mutiara_private.TelegramSession` | The current step and draft in `session_data`, the last processed update, pending replies and expiry time. |
 | `mutiara_private.TelegramLinkCode` | Short-lived, single-use account linking codes. |
@@ -179,7 +177,7 @@ Web uploads use the private `complaint-photos` bucket. Telegram photos stay on T
 
 ### Set up the Telegram webhook
 
-Apply the [webhook session migration](supabase/migrations/20261230010000_telegram_webhook_sessions.sql) after the existing Telegram migrations. Skip migrations already applied. No separate worker is required.
+Apply the [webhook session migration](supabase/migrations/20261230010000_telegram_webhook_sessions.sql) after the existing Telegram migrations. Skip migrations already applied.
 
 1. Set `TELEGRAM_BOT_URL` in [lib/supabase/telegram.ts](lib/supabase/telegram.ts) to your bot's public link.
 2. Add the following private values to `.env.local` alongside the Supabase settings. Get the token from [BotFather](https://t.me/BotFather). Reuse the existing database secret if available. Generate each missing secret separately with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
@@ -217,25 +215,14 @@ Apply the [webhook session migration](supabase/migrations/20261230010000_telegra
 
 ### Check delivery and switch to local polling
 
-Telegram maintains the webhook registration. From a configured checkout, run `npm run telegram:webhook -- status` to see the registered URL, pending update count and last reported delivery error. For the live portal, the expected URL is `https://mutiara-connect.vercel.app/api/telegram/webhook`. Send `/help` to verify a reply end to end.
+Telegram maintains the webhook registration. From a configured checkout, run `npm run telegram:webhook -- status` to see the registered URL, pending update count and last reported delivery error. Send `/help` to verify a reply end to end.
 
 The webhook saves replies before sending them. A retry can repeat a reply if Telegram received it before the database recorded delivery. The report ID protects against duplicate submissions.
 
 > [!WARNING]
 > Use a separate bot for local development when possible. Running `npm run telegram:webhook -- remove` disconnects the configured bot from the deployed site. To switch deliberately, remove the webhook, then run `npm run telegram:bot`. Polling keeps drafts in memory. Stop polling and repeat step 6 above to restore webhook delivery.
 
-## Vercel deployment
-
-The [live portal](https://mutiara-connect.vercel.app/) and [Telegram webhook](app/api/telegram/webhook/route.ts) share one Next.js deployment. A push or merge to `main` triggers a production build. Supabase migrations are applied separately. Routine code deployments keep the existing webhook registration.
-
-### Deploy your own instance
-
-1. Prepare a production Supabase project and apply any pending migrations.
-2. Import your GitHub repository using the [Next.js preset on Vercel](https://vercel.com/docs/frameworks/full-stack/nextjs).
-3. Configure the two public Supabase [environment variables](https://vercel.com/docs/environment-variables) and, for Telegram reporting, the three server-side bot variables.
-4. Deploy the app. Set the Supabase Auth Site URL to your production origin and allow the production `/login` redirect.
-5. If using Telegram, [register the webhook](#set-up-the-telegram-webhook) on your production domain.
-6. Verify registration, email confirmation, sign-in, the map and report tracking on the deployed site.
+</details>
 
 ## Repository structure
 
@@ -249,6 +236,6 @@ public/               Images, icons and static assets
 styles/               Shared, sign-in and staff stylesheets
 supabase/
   migrations/         Base schema and ordered database changes
-  scripts/            One-time data import tools
+  scripts/            Data import, scheduling and diagnostic scripts
 tests/                Node.js tests and SQL permission checks
 ```
