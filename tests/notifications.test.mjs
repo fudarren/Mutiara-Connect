@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { deliverAlert, processAlerts } from "../lib/alertDelivery.mjs";
+import { generateVAPIDKeys } from "web-push";
+import { dispatchFailure, notificationClient } from "../lib/notificationClient.mjs";
 import { testDatabase } from "./testDatabase.mjs";
 
 test("Web notifications", async (t) => {
@@ -94,4 +96,25 @@ test("Push protects private references, rejects untrusted endpoints and classifi
   for (const [statusCode, expected] of [[410,"gone"],[429,"retry"],[503,"retry"],[400,"failed"]]) {
     assert.equal(await deliverAlert(alert, { push: async () => { throw { statusCode }; } }), expected);
   }
+});
+
+test("Dispatcher uses the production domain if APP_URL is absent and reports only safe error codes", () => {
+  const keys = generateVAPIDKeys();
+  const env = {
+    VERCEL_PROJECT_PRODUCTION_URL: "portal.example.test",
+    NEXT_PUBLIC_SUPABASE_URL: "https://example.supabase.co",
+    NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "test",
+    TELEGRAM_BOT_TOKEN: "test",
+    TELEGRAM_BOT_DB_SECRET: "test",
+    NEXT_PUBLIC_VAPID_PUBLIC_KEY: keys.publicKey,
+    VAPID_PRIVATE_KEY: keys.privateKey,
+  };
+  assert.equal(notificationClient(env).origin, "https://portal.example.test");
+  assert.equal(notificationClient({ ...env, APP_URL: "https://custom.example.test/" }).origin, "https://custom.example.test");
+  assert.throws(() => notificationClient({ ...env, VAPID_PRIVATE_KEY: "" }),
+    (error) => dispatchFailure(error) === "MISSING_VAPID_PRIVATE_KEY");
+  assert.throws(() => notificationClient({ ...env, VAPID_PRIVATE_KEY: "invalid-secret" }),
+    (error) => dispatchFailure(error) === "INVALID_VAPID_SETTINGS");
+  assert.equal(dispatchFailure({ code: "PGRST202" }), "QUEUE_PGRST202");
+  assert.equal(dispatchFailure(new Error("private information")), "QUEUE_UNAVAILABLE");
 });

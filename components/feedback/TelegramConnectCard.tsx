@@ -7,7 +7,8 @@ const text = "text-[14px] leading-5 text-[#5b6b72]";
 const textButton = "inline-flex min-h-8 items-center text-[14px] font-medium text-[#087b84] underline underline-offset-4 disabled:opacity-60";
 const mainButton = "inline-flex h-11 items-center justify-center rounded-lg bg-[#087b84] px-4 text-[15px] font-semibold text-white transition-colors hover:bg-[#066a72] disabled:opacity-60";
 
-export function TelegramConnectCard({ userId }: { userId: string }) {
+export function TelegramConnectCard({ userId, variant = "report" }: { userId: string; variant?: "report" | "preferences" }) {
+  const reporting = variant === "report";
   const [link, setLink] = useState<TelegramLink | null>(null);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
@@ -67,8 +68,8 @@ export function TelegramConnectCard({ userId }: { userId: string }) {
   }
 
   return (
-    <section className="grid gap-3 rounded-xl border border-[#dde5e8] bg-white p-5 text-[#1b2b33]">
-      <h2 className="text-[16px] font-semibold">Report through Telegram</h2>
+    <div className={reporting ? "grid gap-3 rounded-xl border border-[#dde5e8] bg-white p-5 text-[#1b2b33]" : "mt-3 grid gap-2"}>
+      {reporting && <h2 className="text-[16px] font-semibold">Report through Telegram</h2>}
 
       {link?.isTelegramLinked ? (
         <>
@@ -76,7 +77,7 @@ export function TelegramConnectCard({ userId }: { userId: string }) {
             <span aria-hidden="true" className="block size-2 shrink-0 rounded-full bg-[#24733b]" />
             <span className="min-w-0 break-words">Connected{link.telegramUserName ? ` as @${link.telegramUserName}` : ""}</span>
           </p>
-          <p className={text}>Reports you send to the bot also appear on this page.</p>
+          {reporting && <p className={text}>Reports you send to the bot also appear on this page.</p>}
           <div className="flex gap-5">
             <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className={textButton}>Open the bot</a>
             <button type="button" disabled={busy} onClick={disconnect} className={textButton}>Disconnect</button>
@@ -98,11 +99,13 @@ export function TelegramConnectCard({ userId }: { userId: string }) {
         </>
       ) : (
         <>
-          <p className={text}>Connect your account to send reports and check their status from Telegram.</p>
+          <p className={text}>{reporting
+            ? "Connect your account to send reports and check their status from Telegram."
+            : "Connect your Telegram account to receive alerts and send reports."}</p>
           <button type="button" disabled={busy || !link} onClick={generateCode} className={mainButton}>Connect Telegram</button>
         </>
       )}
       {message && <p className="text-[14px] leading-5 text-[#b3202a]" role="alert">{message}</p>}
-    </section>
+    </div>
   );
 }
