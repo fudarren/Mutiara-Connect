@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import type { ConstructionNotification } from "./notifications";
 
 type SupabaseNotification = {
+  event: string | null;
   notificationId: string;
   title: string;
   message: string;
@@ -31,7 +32,7 @@ type NotificationRow = {
   Notification: SupabaseNotification | SupabaseNotification[] | null;
 };
 
-const notificationFields = "notificationId, title, message, type, severity, affectedArea, updateId, complaintId, createdAt, ConstructionUpdate(affectedAreas, startDate, endDate, workingHours, impactLevel)";
+const notificationFields = "event, notificationId, title, message, type, severity, affectedArea, updateId, complaintId, createdAt, ConstructionUpdate(affectedAreas, startDate, endDate, workingHours, impactLevel)";
 
 function getNotification(value: NotificationRow["Notification"]): SupabaseNotification | null {
   return Array.isArray(value) ? value[0] ?? null : value;
@@ -64,10 +65,11 @@ function mapNotification(row: NotificationRow): ConstructionNotification | null 
   const href = source.updateId
     ? `/projects/${encodeURIComponent(source.updateId)}`
     : source.complaintId
-      ? "/feedback"
+      ? "/feedback#your-reports"
       : "/notification";
   return {
     id: source.notificationId,
+    event: source.event,
     href,
     revision: source.createdAt,
     type,
@@ -84,35 +86,38 @@ function mapNotification(row: NotificationRow): ConstructionNotification | null 
   };
 }
 
-export function useNotifications() {
+export function useNotificationFeed(userId: string | null) {
   const [notifications, setNotifications] = useState<ConstructionNotification[]>([]);
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
-  const [userId, setUserId] = useState<string | null>(null);
+  const [popups, setPopups] = useState<ConstructionNotification[]>([]);
+  const previous = useRef<Set<string> | null>(null);
+  const version = useRef(0);
+  const dismiss = useCallback((id: string) => {
+    setPopups((items) => items.filter((item) => item.id !== id));
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
   const supabase = useMemo(() => createClient(), []);
 
   const load = useCallback(async () => {
-    const { data: authData } = await supabase.auth.getUser();
-    const currentUserId = authData.user?.id ?? null;
-    setUserId(currentUserId);
+    const request = ++version.current;
     const now = new Date().toISOString();
     let publicQuery = supabase.from("Notification").select(notificationFields)
       .is("complaintId", null).lte("publishedAt", now).or(`expiresAt.is.null,expiresAt.gte.${now}`)
       .order("createdAt", { ascending: false });
-    if (currentUserId) publicQuery = publicQuery.eq("type", "Announcement");
+    // New announcements arrive through the resident inbox. Retain history from before the migration.
+    if (userId) publicQuery = publicQuery.eq("type", "Announcement").is("event", null);
 
     const [feed, deliveries] = await Promise.all([
       publicQuery.returns<SupabaseNotification[]>(),
-      currentUserId ? supabase.from("UserNotification")
+      userId ? supabase.from("UserNotification")
         .select(`notificationId, readAt, Notification!inner(${notificationFields})`)
-        .eq("userId", currentUserId).eq("channel", "web")
+        .eq("userId", userId).eq("channel", "web").order("deliveredAt", { ascending: false })
         .lte("Notification.publishedAt", now).or(`expiresAt.is.null,expiresAt.gte.${now}`, { referencedTable: "Notification" }).returns<NotificationRow[]>() : null,
     ]);
+    if (request !== version.current) return;
     if (feed.error || deliveries?.error) {
       console.error("Unable to load notifications.", feed.error ?? deliveries?.error);
-      setNotifications([]);
-      setUnreadIds(new Set());
       setErrorMessage("Unable to load notifications. Refresh to try again.");
       setIsLoading(false);
       return;
@@ -123,22 +128,47 @@ export function useNotifications() {
     for (const row of deliveries?.data ?? []) if (getNotification(row.Notification)) rows.set(row.notificationId, row);
     const visible = [...rows.values()].map(mapNotification).filter((item): item is ConstructionNotification => item !== null);
     setNotifications(visible.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)));
-    setUnreadIds(new Set([...rows.values()].filter((row) => row.readAt === null).map((row) => row.notificationId)));
+    const unread = new Set([...rows.values()].filter((row) => row.readAt === null).map((row) => row.notificationId));
+    setUnreadIds(unread);
+    // The first snapshot is history. Later snapshots include missed events after reconnect.
+    const known = previous.current;
+    const arrivals = visible.filter((item) => known && !known.has(item.id) && unread.has(item.id));
+    previous.current = new Set(rows.keys());
+    setPopups((items) => [...arrivals, ...items.filter((item) => unread.has(item.id))]);
     setErrorMessage("");
     setIsLoading(false);
-  }, [supabase]);
+  }, [supabase, userId]);
 
   useEffect(() => {
-    let pending = window.setTimeout(() => void load(), 0);
-    const { data } = supabase.auth.onAuthStateChange(() => {
+    let active = true;
+    let pending = window.setTimeout(load, 0);
+    const refresh = () => {
+      if (!active) return;
       window.clearTimeout(pending);
-      pending = window.setTimeout(() => void load(), 0);
-    });
-    return () => {
-      window.clearTimeout(pending);
-      data.subscription.unsubscribe();
+      pending = window.setTimeout(load, 120);
     };
-  }, [load, supabase]);
+    const channel = supabase.channel(`notifications-${userId ?? "guest"}`);
+    if (userId) {
+      channel.on("postgres_changes", {
+        event: "*", schema: "public", table: "UserNotification", filter: `userId=eq.${userId}`,
+      }, refresh);
+    } else {
+      channel.on("postgres_changes", { event: "INSERT", schema: "public", table: "Notification" }, refresh);
+    }
+    channel.subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
+    // Cover expired notices and deployments where Realtime is unavailable.
+    const timer = window.setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+    window.addEventListener("focus", refresh);
+    window.addEventListener("report-submitted", refresh);
+    return () => {
+      active = false;
+      window.clearTimeout(pending);
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refresh);
+      window.removeEventListener("report-submitted", refresh);
+      void supabase.removeChannel(channel);
+    };
+  }, [load, supabase, userId]);
 
   const markRead = useCallback(async (item: ConstructionNotification) => {
     if (!userId) return;
@@ -148,12 +178,13 @@ export function useNotifications() {
       setErrorMessage("Unable to mark this notification as read.");
       return;
     }
+    dismiss(item.id);
     setUnreadIds((current) => {
       const next = new Set(current);
       next.delete(item.id);
       return next;
     });
-  }, [supabase, userId]);
+  }, [supabase, userId, dismiss]);
 
   const markAllRead = useCallback(async () => {
     if (!userId || unreadIds.size === 0) return;
@@ -163,8 +194,17 @@ export function useNotifications() {
       setErrorMessage("Unable to mark notifications as read.");
       return;
     }
-    setUnreadIds(new Set());
+    setPopups((items) => items.filter((item) => !unreadIds.has(item.id)));
+    setUnreadIds((current) => new Set([...current].filter((id) => !unreadIds.has(id))));
   }, [supabase, unreadIds, userId]);
 
-  return { notifications, unreadIds, isLoading, errorMessage, canMarkRead: Boolean(userId), markRead, markAllRead, reload: load };
+  return { popups, dismiss, notifications, unreadIds, isLoading, errorMessage, canMarkRead: Boolean(userId), markRead, markAllRead, reload: load };
+}
+
+export const NotificationContext = createContext<ReturnType<typeof useNotificationFeed> | null>(null);
+
+export function useNotifications() {
+  const feed = useContext(NotificationContext);
+  if (!feed) throw new Error("Notification feed is unavailable outside the portal.");
+  return feed;
 }

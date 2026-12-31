@@ -2,6 +2,7 @@ import type { ConstructionUpdate } from "@/types";
 
 export type ConstructionNotification = {
   id: string;
+  event?: string | null;
   href: string;
   revision: string;
   type: "URGENT ALERT" | "UPDATE NOTIFICATION" | "RESOLVED";

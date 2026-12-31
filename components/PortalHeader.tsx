@@ -68,7 +68,7 @@ export function PortalHeader() {
               <div className="mt-1 max-h-[260px] overflow-y-auto">
                 {unreadNotifications.length === 0 && <p className="p-2 text-[11px] text-[#5c686d]">No unread notifications.</p>}
                 {unreadNotifications.map((notification) => (
-                  <Link key={notification.href} href={notification.href} onClick={() => { markRead(notification); setShowNotifications(false); }} className="block rounded p-2 hover:bg-[#fff1f1]">
+                  <Link key={notification.id} href={notification.href} onClick={() => { markRead(notification); setShowNotifications(false); }} className="block rounded p-2 hover:bg-[#fff1f1]">
                     <span className="block text-[9px] font-bold uppercase tracking-[0.04em] text-[#c9222b]">{notification.type}</span>
                     <strong className="mt-1 block text-[11px] leading-4">{notification.title}</strong>
                     <span className="mt-1 block text-[10px] leading-4 text-[#5c686d]">{notification.text}</span>

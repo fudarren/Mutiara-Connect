@@ -20,9 +20,34 @@ Mutiara Connect is a community portal for the **Penang LRT Mutiara Line**. Resid
 
 ### How notifications work
 
-Publishing a mapped construction entry that has not ended creates a web notification linked to the project. Residents receive routine or urgent alerts according to their preferences. The alert expires after the final day of work in Malaysia time. Editing or republishing the entry while the alert is active does not create a duplicate.
+The portal loads existing notifications silently, then listens for changes through Supabase Realtime. It refreshes on focus and every 30 seconds while visible. Urgent alerts stay until dismissed or read. Other pop-ups last five seconds. Dismissing a pop-up keeps it unread.
 
-Announcements appear in the public feed until they expire. Signed-in users can mark them as read. Complaint assignment does not send an alert. Telegram users can check report status on demand. Automatic alerts are available in the web portal only.
+| Event | Pop-up | Push default | Telegram default |
+| --- | --- | --- | --- |
+| Urgent publication or escalation | Red, persistent | On | On |
+| Published construction | Blue | On | Off |
+| Start date, end date or working hours changed | Blue | Off | Off |
+| Construction marked Completed | Green | Off | Off |
+| Report submitted | Green | Unavailable | Unavailable |
+| Report status changed | Blue | On | On |
+| Report resolved | Green | On | On |
+| General announcement | Blue | Off | Off |
+
+Staff mark disruptions urgent using the urgent flag or announcement severity. A normal road closure uses the regular publication rules. Changes to a published site's schedule are routine unless the same edit escalates it to urgent. Completion is triggered by the status change, including after the end date. Submission and status alerts go only to the report owner. Assigning a staff member alone does not send an alert.
+
+External channels require opt-in. In **Notification Preferences**, enable Web Push on each device or link a private Telegram chat and enable Telegram alerts. Save event choices separately. The reporting-link setting only controls the card on the feedback page. Quiet hours defer routine external messages from 10 pm until 7 am Malaysia time. In-app notices and urgent alerts remain immediate. Signing out unsubscribes the current browser.
+
+### Activate live notifications
+
+1. Apply [the live notifications migration](supabase/migrations/20261231000000_live_notifications.sql) after the previous migrations **before deploying this client**. Check that Supabase Realtime includes `Notification` and `UserNotification`. The migration adds both when the publication exists.
+2. Complete the Telegram database secret and bot token setup below. The delivery worker uses the same server credential and publishable Supabase key as the bot. It can run alongside the webhook.
+3. Set `APP_URL` to the public HTTPS origin, e.g. `https://mutiara-connect.vercel.app`. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY` and `VAPID_PRIVATE_KEY` to a matching, stable Web Push key pair. Generate a pair only for a new environment with `npx --no-install web-push generate-vapid-keys`. Keep the private key on the server. Set the public key before building the web client. Changing keys requires resubscribing devices.
+4. Choose one delivery method.
+   - **Hosted** — Set a random server-only `CRON_SECRET` in Vercel and deploy with the variables above. Enable Supabase Cron and pg_net. In Supabase Vault, create `notification_url` with the full HTTPS URL ending in `/api/notifications/dispatch` and `notification_secret` with the same raw value as `CRON_SECRET`. Run [schedule-alerts.sql](supabase/scripts/schedule-alerts.sql) in the SQL editor. It checks for pending jobs every ten seconds. To stop, run `select cron.unschedule('dispatch-mutiara-alerts');`.
+   - **Local or dedicated worker** — Run `npm run notifications:worker` alongside the app. It checks the queue every five seconds. Add `-- --once` to process one batch. This sends real messages to opted-in recipients in the configured database.
+5. Test with a separate resident and staff account in a staging project. Use HTTPS or localhost and allow browser notifications. On iPhone, install the site on the Home Screen first. Publish a test urgent notice, then change a test report's status. Verify the notification centre, browser, linked chat and absence of the private report on another resident's account.
+
+The private job queue retries transient failures up to five attempts. A sent job means the external service accepted the message. A worker interruption after sending and before recording success can cause a duplicate. Inspect totals with `select state, count(*) from mutiara_private.notification_job group by state;`.
 
 ## Technology
 

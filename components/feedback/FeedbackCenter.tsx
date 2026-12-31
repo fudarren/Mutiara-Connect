@@ -7,6 +7,7 @@ import { LineHero } from "@/components/line/LineHero";
 import { TelegramConnectCard } from "@/components/feedback/TelegramConnectCard";
 import { feedbackStatusOrder } from "@/lib/feedback";
 import { readNotificationPreferences } from "@/lib/notificationPreferences";
+import { useNotifications } from "@/lib/notificationStore";
 import { useUserSession } from "@/lib/session";
 import { findComplaint, listComplaints, type StoredComplaint } from "@/lib/supabase/complaints";
 
@@ -54,6 +55,8 @@ function TrackReport({ ownerId }: { ownerId: string }) {
 }
 
 function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: boolean }) {
+  const { notifications } = useNotifications();
+  const latestReportAlert = notifications.find((item) => item.href.startsWith("/feedback"))?.id;
   const [reports, setReports] = useState<StoredComplaint[]>([]);
   const [historyState, setHistoryState] = useState<"loading" | "ready" | "error">("loading");
   const [station, setStation] = useState<string | null>(null);
@@ -71,7 +74,7 @@ function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: b
       setHistoryState("ready");
     });
     return () => { active = false; };
-  }, [ownerId]);
+  }, [ownerId, latestReportAlert]);
 
   useEffect(() => {
     if (!canSubmit) return;
@@ -104,7 +107,10 @@ function AccountFeedback({ ownerId, canSubmit }: { ownerId: string; canSubmit: b
       <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_340px] 2xl:grid-cols-[minmax(0,1fr)_420px]">
         <section className={card} aria-label="New report">
           {canSubmit
-            ? <ReportForm userId={ownerId} onStation={setStation} onSubmitted={(report) => setReports((current) => [report, ...current])} />
+            ? <ReportForm userId={ownerId} onStation={setStation} onSubmitted={(report) => {
+              setReports((current) => [report, ...current]);
+              window.dispatchEvent(new Event("report-submitted"));
+            }} />
             : <p className="p-5 text-[15px] leading-6">Sign in with a resident account to send a report.</p>}
         </section>
         <aside className="grid gap-5" aria-label="Other ways to report and track">

@@ -127,6 +127,12 @@ async function verifyAccount(user: User): Promise<SessionResult> {
 }
 
 export async function signOut(): Promise<SessionResult> {
+  try {
+    const { removeDevice } = await import("./pushDevice");
+    await removeDevice();
+  } catch {
+    // Browser permissions or storage may already have been revoked.
+  }
   const { error } = await supabase.auth.signOut();
   if (error) return { ok: false, error: error.message };
   await updateUserSnapshot(null);
