@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { PortalIcon } from "@/components/PortalIcons";
 
+import { RemoveNotification } from "./RemoveNotification";
 import { useNotifications } from "@/lib/notificationStore";
 import { malaysiaCalendarDate } from "@/lib/admin/dates";
 import { matchesNotificationTime, type ConstructionNotification as Notification } from "@/lib/notifications";
@@ -144,6 +145,7 @@ export function NotificationCenter() {
                 <PortalIcon name="map" size={11} />{" "}
                 <span className="truncate">{urgentNotification.meta}</span>
               </span>
+              <RemoveNotification item={urgentNotification} compact />
               <Link
                 href={getConstructionDetailsHref(urgentNotification)}
                 onClick={() => markRead(urgentNotification)}
@@ -177,6 +179,9 @@ export function NotificationCenter() {
           >
             View details <PortalIcon name="arrow" size={17} />
           </Link>
+          <div className="hidden rounded bg-white sm:block">
+            <RemoveNotification item={urgentNotification} compact />
+          </div>
         </section>}
 
         <section className="my-4 rounded-md border-0 bg-transparent p-0 shadow-none sm:my-[30px] sm:rounded-md sm:border sm:border-[#e7ecef] sm:bg-white sm:p-3.5 sm:shadow-[0_1px_2px_#dfe7eb]">
@@ -375,13 +380,16 @@ export function NotificationCenter() {
                       <PortalIcon name="problem" size={13} />
                       {notification.extra}
                     </span>
-                    <Link
-                      href={getConstructionDetailsHref(notification)}
-                      onClick={() => markRead(notification)}
-                      className={`ml-auto hidden items-center gap-2 rounded bg-white px-2.5 py-1.5 text-[10px] font-semibold shadow-[0_1px_3px_#d9e2e7] sm:flex ${actionClass}`}
-                    >
-                      View details <PortalIcon name="arrow" size={15} />
-                    </Link>
+                    <div className="ml-auto flex items-center gap-2">
+                      <RemoveNotification item={notification} />
+                      <Link
+                        href={getConstructionDetailsHref(notification)}
+                        onClick={() => markRead(notification)}
+                        className={`hidden items-center gap-2 rounded bg-white px-2.5 py-1.5 text-[10px] font-semibold shadow-[0_1px_3px_#d9e2e7] sm:flex ${actionClass}`}
+                      >
+                        View details <PortalIcon name="arrow" size={15} />
+                      </Link>
+                    </div>
                   </div>
                 </div>
                 <Link

@@ -29,6 +29,7 @@ type ConstructionUpdateDetails = {
 type NotificationRow = {
   notificationId: string;
   readAt: string | null;
+  removedAt?: string | null;
   Notification: SupabaseNotification | SupabaseNotification[] | null;
 };
 
@@ -86,10 +87,22 @@ function mapNotification(row: NotificationRow): ConstructionNotification | null 
   };
 }
 
+const guestRemovalKey = "mutiara.guest.removed.";
+
+function removedForGuest(id: string) {
+  try {
+    return localStorage.getItem(guestRemovalKey + id) !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function useNotificationFeed(userId: string | null) {
   const [notifications, setNotifications] = useState<ConstructionNotification[]>([]);
   const [unreadIds, setUnreadIds] = useState<Set<string>>(new Set());
   const [popups, setPopups] = useState<ConstructionNotification[]>([]);
+  const [lastRemoved, setLastRemoved] = useState<string | null>(null);
+  const [removalError, setRemovalError] = useState("");
   const previous = useRef<Set<string> | null>(null);
   const version = useRef(0);
   const dismiss = useCallback((id: string) => {
@@ -111,7 +124,7 @@ export function useNotificationFeed(userId: string | null) {
     const [feed, deliveries] = await Promise.all([
       publicQuery.returns<SupabaseNotification[]>(),
       userId ? supabase.from("UserNotification")
-        .select(`notificationId, readAt, Notification!inner(${notificationFields})`)
+        .select(`notificationId, readAt, removedAt, Notification!inner(${notificationFields})`)
         .eq("userId", userId).eq("channel", "web").order("deliveredAt", { ascending: false })
         .lte("Notification.publishedAt", now).or(`expiresAt.is.null,expiresAt.gte.${now}`, { referencedTable: "Notification" }).returns<NotificationRow[]>() : null,
     ]);
@@ -126,9 +139,10 @@ export function useNotificationFeed(userId: string | null) {
     const rows = new Map<string, NotificationRow>();
     for (const n of feed.data ?? []) rows.set(n.notificationId, { notificationId: n.notificationId, readAt: null, Notification: n });
     for (const row of deliveries?.data ?? []) if (getNotification(row.Notification)) rows.set(row.notificationId, row);
-    const visible = [...rows.values()].map(mapNotification).filter((item): item is ConstructionNotification => item !== null);
+    const inbox = [...rows.values()].filter((row) => userId ? !row.removedAt : !removedForGuest(row.notificationId));
+    const visible = inbox.map(mapNotification).filter((item): item is ConstructionNotification => item !== null);
     setNotifications(visible.sort((a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)));
-    const unread = new Set([...rows.values()].filter((row) => row.readAt === null).map((row) => row.notificationId));
+    const unread = new Set(inbox.filter((row) => row.readAt === null).map((row) => row.notificationId));
     setUnreadIds(unread);
     // The first snapshot is history. Later snapshots include missed events after reconnect.
     const known = previous.current;
@@ -158,17 +172,61 @@ export function useNotificationFeed(userId: string | null) {
     channel.subscribe((status) => { if (status === "SUBSCRIBED") refresh(); });
     // Cover expired notices and deployments where Realtime is unavailable.
     const timer = window.setInterval(() => { if (!document.hidden) refresh(); }, 30000);
+    if (!userId) window.addEventListener("storage", refresh);
     window.addEventListener("focus", refresh);
     window.addEventListener("report-submitted", refresh);
     return () => {
       active = false;
       window.clearTimeout(pending);
       window.clearInterval(timer);
+      window.removeEventListener("storage", refresh);
       window.removeEventListener("focus", refresh);
       window.removeEventListener("report-submitted", refresh);
       void supabase.removeChannel(channel);
     };
   }, [load, supabase, userId]);
+
+  useEffect(() => {
+    if (!lastRemoved && !removalError) return;
+    const timer = window.setTimeout(() => {
+      setLastRemoved(null);
+      setRemovalError("");
+    }, 6000);
+    return () => window.clearTimeout(timer);
+  }, [lastRemoved, removalError]);
+
+  const setRemoved = useCallback(async (id: string, removed: boolean) => {
+    try {
+      if (userId) {
+        const { error } = await supabase.rpc("set_web_notification_removed", { p_id: id, p_removed: removed });
+        if (error) throw error;
+      } else if (removed) {
+        localStorage.setItem(guestRemovalKey + id, "1");
+      } else {
+        localStorage.removeItem(guestRemovalKey + id);
+      }
+    } catch {
+      setRemovalError(removed ? "Could not remove notification. Try again." : "Could not restore notification. Try again.");
+      return;
+    }
+
+    setRemovalError("");
+    setLastRemoved(removed ? id : null);
+    if (!removed) {
+      await load();
+      return;
+    }
+    // Ignore snapshots started before this change. Reconcile concurrent arrivals below.
+    version.current++;
+    dismiss(id);
+    setNotifications((items) => items.filter((item) => item.id !== id));
+    setUnreadIds((current) => {
+      const next = new Set(current);
+      next.delete(id);
+      return next;
+    });
+    void load();
+  }, [userId, supabase, dismiss, load]);
 
   const markRead = useCallback(async (item: ConstructionNotification) => {
     if (!userId) return;
@@ -198,7 +256,7 @@ export function useNotificationFeed(userId: string | null) {
     setUnreadIds((current) => new Set([...current].filter((id) => !unreadIds.has(id))));
   }, [supabase, unreadIds, userId]);
 
-  return { popups, dismiss, notifications, unreadIds, isLoading, errorMessage, canMarkRead: Boolean(userId), markRead, markAllRead, reload: load };
+  return { popups, dismiss, lastRemoved, removalError, setRemoved, notifications, unreadIds, isLoading, errorMessage, canMarkRead: Boolean(userId), markRead, markAllRead, reload: load };
 }
 
 export const NotificationContext = createContext<ReturnType<typeof useNotificationFeed> | null>(null);

@@ -37,6 +37,35 @@ UPDATE public."ConstructionUpdate" SET "endDate"=current_date+4;
 UPDATE public."ConstructionUpdate" SET "status"='Completed';
 SELECT public.publish_web_announcement('Routine','Test','Test','Normal',NULL);
 SELECT public.publish_web_announcement('Urgent','Test','Test','Urgent',NULL);
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000001',true);
+DO $$ DECLARE note uuid;
+BEGIN
+    SELECT "notificationId" INTO STRICT note FROM public."Notification" WHERE event='announcement';
+    PERFORM public.set_web_notification_removed(note,true);
+    IF NOT EXISTS (SELECT FROM public."UserNotification" WHERE "notificationId"=note
+        AND "removedAt" IS NOT NULL AND "readAt" IS NULL) THEN RAISE EXCEPTION 'Removal lost unread state'; END IF;
+    PERFORM set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000002',true);
+    IF NOT EXISTS (SELECT FROM public."UserNotification" WHERE "notificationId"=note AND "removedAt" IS NULL)
+        THEN RAISE EXCEPTION 'Removal affected another resident'; END IF;
+    PERFORM set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000001',true);
+    PERFORM public.set_web_notification_removed(note,false);
+    IF NOT EXISTS (SELECT FROM public."UserNotification" WHERE "notificationId"=note
+        AND "removedAt" IS NULL AND "readAt" IS NULL) THEN RAISE EXCEPTION 'Undo failed'; END IF;
+    SELECT "notificationId" INTO STRICT note FROM public."Notification" WHERE event='resolved';
+    PERFORM public.mark_web_notifications_read(ARRAY[note]);
+    PERFORM public.set_web_notification_removed(note,true);
+    IF NOT EXISTS (SELECT FROM public."UserNotification" WHERE "notificationId"=note
+        AND "removedAt" IS NOT NULL AND "readAt" IS NOT NULL) THEN RAISE EXCEPTION 'Read receipt lost'; END IF;
+    PERFORM set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000002',true);
+    BEGIN
+        PERFORM public.set_web_notification_removed(note,false);
+        RAISE EXCEPTION 'Other resident restored a private notice';
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+END $$;
+RESET ROLE;
+SELECT set_config('request.jwt.claim.sub','81000000-0000-0000-0000-000000000003',true);
 DO $$ BEGIN
     IF (SELECT count(DISTINCT event) FROM public."Notification") <> 8 OR
        (SELECT count(*) FROM public."Notification") <> 8 THEN RAISE EXCEPTION 'Expected eight events exactly once'; END IF;

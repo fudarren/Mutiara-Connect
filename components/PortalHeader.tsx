@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { PortalIcon } from "./PortalIcons";
 import { useUserSession } from "@/lib/session";
+import { RemoveNotification } from "./notification/RemoveNotification";
 import { SignOutButton } from "./SignOutButton";
 import { useNotifications } from "@/lib/notificationStore";
 
@@ -60,7 +61,7 @@ export function PortalHeader() {
             <span className="absolute -right-1 -top-1 grid min-w-4 place-items-center rounded-full bg-[#c9222b] px-1 text-[10px] font-bold text-white">{unreadIds.size}</span>
           </button>
           {showNotifications && (
-            <div id="notification-popover" role="dialog" aria-label="Unread notifications" className="absolute right-0 top-full z-50 mt-2 w-[285px] rounded-md border border-[#e2e9ed] bg-white p-3 text-[#182126] shadow-[0_5px_18px_rgba(20,44,53,0.18)]">
+            <div id="notification-popover" role="dialog" aria-label="Unread notifications" className="absolute right-0 top-full z-50 mt-2 w-[min(300px,calc(100vw-78px))] rounded-md border border-[#e2e9ed] bg-white p-3 text-[#182126] shadow-[0_5px_18px_rgba(20,44,53,0.18)]">
               <div className="flex items-center justify-between border-b border-[#edf1f3] pb-2">
                 <strong className="text-[12px]">Unread notifications</strong>
                 <span className="rounded-full bg-[#ffd9d8] px-2 py-0.5 text-[10px] font-bold text-[#a81920]">{unreadIds.size}</span>
@@ -68,11 +69,14 @@ export function PortalHeader() {
               <div className="mt-1 max-h-[260px] overflow-y-auto">
                 {unreadNotifications.length === 0 && <p className="p-2 text-[11px] text-[#5c686d]">No unread notifications.</p>}
                 {unreadNotifications.map((notification) => (
-                  <Link key={notification.id} href={notification.href} onClick={() => { markRead(notification); setShowNotifications(false); }} className="block rounded p-2 hover:bg-[#fff1f1]">
-                    <span className="block text-[9px] font-bold uppercase tracking-[0.04em] text-[#c9222b]">{notification.type}</span>
-                    <strong className="mt-1 block text-[11px] leading-4">{notification.title}</strong>
-                    <span className="mt-1 block text-[10px] leading-4 text-[#5c686d]">{notification.text}</span>
-                  </Link>
+                  <div key={notification.id} className="flex items-start gap-1">
+                    <Link href={notification.href} onClick={() => { markRead(notification); setShowNotifications(false); }} className="min-w-0 flex-1 break-words rounded p-2 hover:bg-[#fff1f1]">
+                      <span className="block text-[9px] font-bold uppercase tracking-[0.04em] text-[#c9222b]">{notification.type}</span>
+                      <strong className="mt-1 block text-[11px] leading-4">{notification.title}</strong>
+                      <span className="mt-1 block text-[10px] leading-4 text-[#5c686d]">{notification.text}</span>
+                    </Link>
+                    <RemoveNotification item={notification} compact />
+                  </div>
                 ))}
               </div>
               <Link href="/notification" onClick={() => setShowNotifications(false)} className="mt-2 block border-t border-[#edf1f3] pt-2 text-center text-[10px] font-bold text-[#087b84] hover:underline">View all notifications</Link>
