@@ -5,7 +5,6 @@ import { PortalIcon } from "@/components/PortalIcons";
 import { createClient } from "@/lib/supabase/client";
 import { readNotificationPreferences } from "@/lib/notificationPreferences";
 import { useUserSession } from "@/lib/session";
-
 import { TelegramConnectCard } from "@/components/feedback/TelegramConnectCard";
 import { PushDevice } from "./PushDevice";
 
@@ -244,15 +243,11 @@ function AccountPreferences({ userId }: { userId: string }) {
             <h2 className="text-base font-bold">Alerts outside the portal</h2>
             <p className="mt-1 text-xs text-[#46616b]">Choose which updates to receive, then save your preferences. Report submissions are confirmed in the portal only.</p>
             <PushDevice userId={userId} />
-            <div className="my-5 space-y-3">
-              <PreferenceRow title="Telegram alerts" description="Link your account and turn on alerts to receive messages from the bot.">
-                <Toggle checked={preferences.telegramAlerts} label="Telegram alerts" onChange={() => toggle("telegramAlerts")} />
-              </PreferenceRow>
-              <TelegramConnectCard userId={userId} />
-            </div>
-            <table className="w-full text-left text-xs">
+            <table className="mt-5 w-full text-left text-xs">
               <thead><tr className="bg-[#f1f7f8]">
-                <th className="p-2">Event</th><th className="w-20 text-center">Web Push</th><th className="w-20 text-center">Telegram</th>
+                <th className="p-2">Event</th><th className="w-20 text-center">Web Push</th><th className="w-20 text-center">
+                  <a href="#telegram-link" className="text-[#006c75] underline underline-offset-2">Telegram</a>
+                </th>
               </tr></thead>
               <tbody>{events.map(([event, label]) => (
                 <tr key={event} className="border-b border-[#e7ecef]">
@@ -294,28 +289,28 @@ function AccountPreferences({ userId }: { userId: string }) {
             />
           </section>
 
-          <section className="rounded-md border border-[#e7ecef] bg-white px-4 py-3.5 shadow-[0_1px_2px_#e4eaed]">
-            <div className="flex items-start gap-2.5">
-              <span className="grid size-[26px] shrink-0 place-items-center">
-                <PortalIcon name="round" size={26} />
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
-                  <h2 className="text-[16px] font-bold">Telegram Link</h2>
-                </div>
-                <p className="text-[12px] text-[#46616b]">
-                  Show the Telegram reporting link on the report issue page
-                </p>
-              </div>
+          <section id="telegram-link" aria-labelledby="telegram-heading" className="scroll-mt-20 rounded-md border border-[#e7ecef] bg-white px-4 py-3.5 shadow-[0_1px_2px_#e4eaed]">
+            <div className="flex items-center gap-2.5">
+              <PortalIcon name="round" size={26} />
+              <h2 id="telegram-heading" className="text-[16px] font-bold">Telegram Link</h2>
             </div>
-            <div className="mt-7">
+            <TelegramConnectCard userId={userId} variant="preferences" />
+            <div className="mt-4 space-y-5 border-t border-[#e7ecef] pt-4">
               <PreferenceRow
-                title="Enable Telegram link"
-                description="Let users connect through Telegram when reporting an issue"
+                title="Telegram alerts"
+                description={preferences.telegramAlerts
+                  ? "Receive the events selected above through your linked account."
+                  : "Alerts are off. Turn them on and save to receive the events selected above."}
+              >
+                <Toggle checked={preferences.telegramAlerts} label="Telegram alerts" onChange={() => toggle("telegramAlerts")} />
+              </PreferenceRow>
+              <PreferenceRow
+                title="Show reporting link"
+                description="Show the Telegram shortcut on the Report an Issue page."
               >
                 <Toggle
                   checked={preferences.telegramEnabled}
-                  label="Enable Telegram link"
+                  label="Show Telegram reporting link"
                   onChange={() => toggle("telegramEnabled")}
                 />
               </PreferenceRow>

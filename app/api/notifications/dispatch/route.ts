@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { notificationClient } from "@/lib/notificationClient.mjs";
+import { dispatchFailure, notificationClient } from "@/lib/notificationClient.mjs";
 import { processAlerts } from "@/lib/alertDelivery.mjs";
 
 export async function POST(request: Request) {
@@ -12,7 +12,9 @@ export async function POST(request: Request) {
   try {
     const processed = await processAlerts(notificationClient());
     return Response.json({ processed });
-  } catch {
-    return Response.json({ error: "Notification dispatch unavailable" }, { status: 503 });
+  } catch (error) {
+    const code = dispatchFailure(error);
+    console.error("Notification dispatch unavailable", code);
+    return Response.json({ error: "Notification dispatch unavailable", code }, { status: 503 });
   }
 }
